@@ -1,0 +1,66 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("java")
+    id("org.jetbrains.kotlin.jvm") version "2.4.21"
+    id("org.jetbrains.intellij.platform") version "2.19.0"
+}
+
+group = "com.internal.appsscript"
+version = "1.0.1"
+
+repositories {
+    mavenCentral()
+    intellijPlatform {
+        defaultRepositories()
+    }
+}
+
+val localWebStormPath: String = providers.gradleProperty("webstormPath")
+    .orElse("C:/Program Files/JetBrains/WebStorm 2026.1")
+    .get()
+
+dependencies {
+    intellijPlatform {
+        local(localWebStormPath)
+        bundledPlugin("JavaScript")
+        testFramework(TestFrameworkType.Platform)
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_25)
+    }
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        id = "com.internal.appsscript.env"
+        name = "Apps Script Environment"
+        version = project.version.toString()
+        description = """
+            Toggle Google Apps Script JavaScript library environments per project in WebStorm.
+            <ul>
+              <li>One-click Enable/Disable for Apps Script environment via Status Bar widget or Tools menu.</li>
+              <li>Automatically activates <code>@types/google-apps-script</code> when enabled.</li>
+              <li>Automatically sets JavaScript indentation to 2 spaces when enabled and restores original indentation settings when disabled.</li>
+              <li>Import and configure custom Apps Script libraries (files/directories, Debug/Release type, Global/Project visibility, Documentation URLs).</li>
+              <li>Autocomplete for constants, functions, and classes from active imported libraries with automatic top-of-file destructuring imports (<code>const { a, b } = LIBRARY</code>).</li>
+              <li>Per-library auto-enable configuration; disabling the environment disables all managed Apps Script libraries.</li>
+            </ul>
+        """.trimIndent()
+        ideaVersion {
+            sinceBuild = "263"
+            untilBuild = provider { null }
+        }
+    }
+
+    buildSearchableOptions = false
+}

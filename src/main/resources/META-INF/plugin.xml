@@ -1,0 +1,70 @@
+<idea-plugin>
+    <id>com.internal.appsscript.env</id>
+    <name>Apps Script Environment</name>
+    <vendor>Internal Tools</vendor>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>JavaScript</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <projectConfigurable
+            id="Settings.JavaScript.AppsScript"
+            parentId="Settings.JavaScript"
+            order="after JavaScript.Libraries"
+            displayName="Apps Script"
+            instance="com.internal.appsscript.ui.AppsScriptConfigurable"
+            nonDefaultProject="true"/>
+
+        <statusBarWidgetFactory
+            id="AppsScriptEnvironmentStatusBarWidget"
+            implementation="com.internal.appsscript.ui.AppsScriptStatusBarWidgetFactory"/>
+
+        <notificationGroup
+            id="Apps Script Environment"
+            displayType="BALLOON"/>
+
+        <completion.contributor
+            language="JavaScript"
+            order="first"
+            implementationClass="com.internal.appsscript.completion.AppsScriptLibraryCompletionContributor"/>
+
+        <postStartupActivity
+            implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>
+    </extensions>
+
+    <projectListeners>
+        <listener
+            class="com.internal.appsscript.service.AppsScriptLibraryChangeListener"
+            topic="com.intellij.lang.javascript.library.JSLibraryManager$JSLibraryManagerChangeListener"/>
+    </projectListeners>
+
+    <actions>
+        <group
+            id="AppsScriptEnvironment.ToolsGroup"
+            text="Apps Script Environment"
+            description="Manage Google Apps Script libraries for the current project"
+            popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+
+            <action
+                id="AppsScriptEnvironment.Toggle"
+                class="com.internal.appsscript.actions.ToggleAppsScriptEnvironmentAction"
+                text="Toggle Apps Script Environment"
+                description="Enable or disable the Google Apps Script environment for this project"/>
+
+            <action
+                id="AppsScriptEnvironment.ImportLibrary"
+                class="com.internal.appsscript.actions.ImportAppsScriptLibraryAction"
+                text="Import Apps Script Library..."
+                description="Import and configure a custom Google Apps Script library"/>
+
+            <separator/>
+
+            <action
+                id="AppsScriptEnvironment.OpenSettings"
+                class="com.internal.appsscript.actions.OpenAppsScriptSettingsAction"
+                text="Configure Apps Script Environment..."
+                description="Open Apps Script Environment settings"/>
+        </group>
+    </actions>
+</idea-plugin>
