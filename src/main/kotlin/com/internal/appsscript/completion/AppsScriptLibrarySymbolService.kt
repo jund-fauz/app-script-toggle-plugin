@@ -14,7 +14,10 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.VirtualFileVisitor
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiManager
+import com.intellij.psi.SmartPointerManager
+import com.intellij.psi.SmartPsiElementPointer
 import com.internal.appsscript.service.AppsScriptEnvironmentService
 import com.internal.appsscript.settings.AppsScriptLibraryConfig
 import com.internal.appsscript.settings.AppsScriptSettingsState
@@ -41,7 +44,8 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
     private data class CachedLibraryEntry(
         val fingerprint: Long,
         val filePaths: Set<String>,
-        val symbols: List<AppsScriptLibrarySymbol>
+        val symbols: List<AppsScriptLibrarySymbol>,
+        val declarations: Map<String, SmartPsiElementPointer<PsiElement>>
     )
 
     private val cache = ConcurrentHashMap<String, CachedLibraryEntry>()
@@ -69,6 +73,50 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
         return result
     }
 
+    fun getActiveLibraryNamesForFile(currentFilePath: String?): Set<String> {
+        val envService = AppsScriptEnvironmentService.getInstance(project)
+        if (!envService.isEnvironmentEnabled()) return emptySet()
+
+        val settings = AppsScriptSettingsState.getInstance()
+        val result = LinkedHashSet<String>()
+        for (config in settings.libraries) {
+            if (!envService.isLibraryActive(config.name)) continue
+            val entry = getOrComputeSymbols(config)
+            if (currentFilePath != null && currentFilePath in entry.filePaths) {
+                continue
+            }
+            result.add(config.name)
+        }
+        return result
+    }
+
+    fun resolveLibrarySymbolDeclaration(
+        libraryName: String,
+        symbolName: String,
+        currentFilePath: String?
+    ): PsiElement? {
+        val envService = AppsScriptEnvironmentService.getInstance(project)
+        if (!envService.isEnvironmentEnabled()) return null
+        if (!envService.isLibraryActive(libraryName)) return null
+
+        val config = AppsScriptSettingsState.getInstance().findLibrary(libraryName) ?: return null
+        val entry = getOrComputeSymbols(config)
+        if (currentFilePath != null && currentFilePath in entry.filePaths) {
+            return null
+        }
+
+        val pointer = entry.declarations[symbolName] ?: return null
+        val element = pointer.element
+        if (element != null && element.isValid) {
+            return element
+        }
+
+        // Pointer went stale; recompute once
+        cache.remove(config.name)
+        val recomputed = getOrComputeSymbols(config)
+        return recomputed.declarations[symbolName]?.element?.takeIf { it.isValid }
+    }
+
     private fun getOrComputeSymbols(config: AppsScriptLibraryConfig): CachedLibraryEntry {
         val files = collectLibraryVirtualFiles(config)
         val fingerprint = computeFingerprint(config.name, files)
@@ -78,19 +126,22 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
         }
 
         val psiManager = PsiManager.getInstance(project)
+        val pointerManager = SmartPointerManager.getInstance(project)
         val symbolsByName = LinkedHashMap<String, AppsScriptLibrarySymbol>()
+        val declarationsByName = LinkedHashMap<String, SmartPsiElementPointer<PsiElement>>()
         val filePaths = HashSet<String>(files.size * 2)
 
         for (vf in files) {
             filePaths.add(vf.path)
             val psiFile = psiManager.findFile(vf) as? JSFile ?: continue
-            extractTopLevelSymbols(psiFile.statements, config.name, symbolsByName)
+            extractTopLevelSymbols(psiFile.statements, config.name, symbolsByName, declarationsByName, pointerManager)
         }
 
         val computed = CachedLibraryEntry(
             fingerprint = fingerprint,
             filePaths = filePaths,
-            symbols = symbolsByName.values.toList()
+            symbols = symbolsByName.values.toList(),
+            declarations = declarationsByName
         )
         cache[config.name] = computed
         return computed
@@ -99,7 +150,9 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
     private fun extractTopLevelSymbols(
         statements: Array<JSSourceElement>,
         libraryName: String,
-        target: MutableMap<String, AppsScriptLibrarySymbol>
+        target: MutableMap<String, AppsScriptLibrarySymbol>,
+        declarations: MutableMap<String, SmartPsiElementPointer<PsiElement>>,
+        pointerManager: SmartPointerManager
     ) {
         for (stmt in statements) {
             when (stmt) {
@@ -109,19 +162,22 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
                     val sig = buildParameterSignature(params.mapNotNull { it.name })
                     putPreferred(
                         target,
+                        declarations,
                         AppsScriptLibrarySymbol(
                             name = name,
                             libraryName = libraryName,
                             kind = AppsScriptSymbolKind.FUNCTION,
                             signatureText = sig,
                             hasParams = params.isNotEmpty()
-                        )
+                        ),
+                        stmt,
+                        pointerManager
                     )
                 }
 
                 is JSVarStatement -> {
                     for (variable in stmt.variables) {
-                        extractVariableSymbol(variable, libraryName, target)
+                        extractVariableSymbol(variable, libraryName, target, declarations, pointerManager)
                     }
                 }
 
@@ -129,11 +185,14 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
                     val name = stmt.name?.takeIf { it.isNotBlank() && it != libraryName } ?: continue
                     putPreferred(
                         target,
+                        declarations,
                         AppsScriptLibrarySymbol(
                             name = name,
                             libraryName = libraryName,
                             kind = AppsScriptSymbolKind.CLASS
-                        )
+                        ),
+                        stmt,
+                        pointerManager
                     )
                 }
 
@@ -141,7 +200,7 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
                     // Skip `declare global { const MASTER: typeof globalThis }`,
                     // but extract members of `declare namespace LibName { ... }`
                     if (!stmt.isGlobalScopeAugmentation && (stmt.name == libraryName || stmt.name.isNullOrBlank())) {
-                        extractTopLevelSymbols(stmt.statementListItems, libraryName, target)
+                        extractTopLevelSymbols(stmt.statementListItems, libraryName, target, declarations, pointerManager)
                     }
                 }
             }
@@ -151,7 +210,9 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
     private fun extractVariableSymbol(
         variable: JSVariable,
         libraryName: String,
-        target: MutableMap<String, AppsScriptLibrarySymbol>
+        target: MutableMap<String, AppsScriptLibrarySymbol>,
+        declarations: MutableMap<String, SmartPsiElementPointer<PsiElement>>,
+        pointerManager: SmartPointerManager
     ) {
         val name = variable.name?.takeIf { it.isNotBlank() && it != libraryName } ?: return
         val init = variable.initializer
@@ -160,13 +221,16 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
             val sig = buildParameterSignature(params.mapNotNull { it.name })
             putPreferred(
                 target,
+                declarations,
                 AppsScriptLibrarySymbol(
                     name = name,
                     libraryName = libraryName,
                     kind = AppsScriptSymbolKind.FUNCTION,
                     signatureText = sig,
                     hasParams = params.isNotEmpty()
-                )
+                ),
+                variable,
+                pointerManager
             )
             return
         }
@@ -177,22 +241,29 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
         }
         putPreferred(
             target,
+            declarations,
             AppsScriptLibrarySymbol(
                 name = name,
                 libraryName = libraryName,
                 kind = AppsScriptSymbolKind.CONSTANT,
                 valueHint = valueHint
-            )
+            ),
+            variable,
+            pointerManager
         )
     }
 
     private fun putPreferred(
         target: MutableMap<String, AppsScriptLibrarySymbol>,
-        symbol: AppsScriptLibrarySymbol
+        declarations: MutableMap<String, SmartPsiElementPointer<PsiElement>>,
+        symbol: AppsScriptLibrarySymbol,
+        declaration: PsiElement,
+        pointerManager: SmartPointerManager
     ) {
         val existing = target[symbol.name]
         if (existing == null || (existing.kind == AppsScriptSymbolKind.CONSTANT && symbol.kind != AppsScriptSymbolKind.CONSTANT)) {
             target[symbol.name] = symbol
+            declarations[symbol.name] = pointerManager.createSmartPsiElementPointer(declaration)
         }
     }
 

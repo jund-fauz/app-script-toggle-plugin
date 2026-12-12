@@ -11,12 +11,15 @@ import com.intellij.codeInsight.completion.PrioritizedLookupElement
 import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.icons.AllIcons
+import com.intellij.lang.javascript.JSTokenTypes
 import com.intellij.lang.javascript.JavascriptLanguage
 import com.intellij.lang.javascript.psi.JSDestructuringElement
 import com.intellij.lang.javascript.psi.JSDestructuringObject
 import com.intellij.lang.javascript.psi.JSExpressionStatement
 import com.intellij.lang.javascript.psi.JSFile
 import com.intellij.lang.javascript.psi.JSLiteralExpression
+import com.intellij.lang.javascript.psi.JSObjectLiteralExpression
+import com.intellij.lang.javascript.psi.JSProperty
 import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSVarStatement
 import com.intellij.lang.javascript.psi.JSVariable
@@ -54,6 +57,7 @@ private class AppsScriptLibraryCompletionProvider : CompletionProvider<Completio
         val refExpr = position.parent as? JSReferenceExpression ?: return
         if (refExpr.qualifier != null) return
         if (PsiTreeUtil.getParentOfType(position, JSDestructuringObject::class.java) != null) return
+        if (isObjectLiteralKeyPosition(refExpr)) return
 
         val project = file.project
         val symbolService = AppsScriptLibrarySymbolService.getInstance(project)
@@ -90,8 +94,20 @@ private class AppsScriptLibraryCompletionProvider : CompletionProvider<Completio
                     .withTailText("  (auto-import from ${symbol.libraryName})", true)
             }
 
-            result.addElement(PrioritizedLookupElement.withPriority(builder, 60.0))
+            // JS locals/contextual items are not ranked on the PrioritizedLookupElement scale, so any positive value
+            // outranks them (verified by test). Keep auto-import strictly below the baseline of 0.
+            result.addElement(PrioritizedLookupElement.withPriority(builder, -1.0))
         }
+    }
+
+    private fun isObjectLiteralKeyPosition(refExpr: JSReferenceExpression): Boolean {
+        val parent = refExpr.parent
+        if (parent is JSObjectLiteralExpression) return true
+        if (parent is JSProperty && parent.parent is JSObjectLiteralExpression) {
+            val colon = parent.node.findChildByType(JSTokenTypes.COLON)
+            return colon == null || refExpr.textRange.startOffset < colon.startOffset
+        }
+        return false
     }
 
     private fun collectExistingDestructuredImports(file: JSFile): Map<String, Set<String>> {

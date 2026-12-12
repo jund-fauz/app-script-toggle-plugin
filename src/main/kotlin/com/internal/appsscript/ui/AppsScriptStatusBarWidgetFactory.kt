@@ -61,20 +61,20 @@ private class AppsScriptStatusBarWidget(
 
     override fun getSelectedValue(): String {
         if (project.isDisposed) return "GAS: OFF"
-        val enabled = envService.isEnvironmentEnabled()
-        if (!enabled) return "GAS: OFF"
-        val activeCount = envService.getActiveLibraryNames().size
+        val status = envService.getCachedStatus()
+        if (!status.enabled) return "GAS: OFF"
+        val activeCount = status.activeLibraries.size
         return if (activeCount > 1) "GAS: ON ($activeCount)" else "GAS: ON"
     }
 
     override fun getIcon(): Icon {
         if (project.isDisposed) return AppsScriptIcons.Disabled
-        return if (envService.isEnvironmentEnabled()) AppsScriptIcons.Enabled else AppsScriptIcons.Disabled
+        return if (envService.getCachedStatus().enabled) AppsScriptIcons.Enabled else AppsScriptIcons.Disabled
     }
 
     override fun getTooltipText(): String {
         if (project.isDisposed) return "Apps Script Environment"
-        val active = envService.getActiveLibraryNames()
+        val active = envService.getCachedStatus().activeLibraries
         return if (active.isEmpty()) {
             "Apps Script Environment: Disabled (click to manage)"
         } else {
@@ -84,14 +84,15 @@ private class AppsScriptStatusBarWidget(
 
     override fun getPopup(): ListPopup {
         val group = DefaultActionGroup()
-        val enabled = envService.isEnvironmentEnabled()
+        val status = envService.getCachedStatus()
+        val enabled = status.enabled
 
         group.add(object : AnAction(
             if (enabled) "Disable Apps Script Environment" else "Enable Apps Script Environment",
             null,
             if (enabled) AppsScriptIcons.Disabled else AppsScriptIcons.Enabled
         ) {
-            override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+            override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
             override fun actionPerformed(e: AnActionEvent) {
                 if (enabled) envService.disableEnvironment() else envService.enableEnvironment()
             }
@@ -102,7 +103,7 @@ private class AppsScriptStatusBarWidget(
 
         val baseName = settings.baseTypesLibraryName
         group.add(object : ToggleAction("$baseName [base]") {
-            override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+            override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
             override fun isSelected(e: AnActionEvent): Boolean = envService.isLibraryActive(baseName)
             override fun setSelected(e: AnActionEvent, state: Boolean) {
                 envService.setLibraryActive(baseName, state)
@@ -113,7 +114,7 @@ private class AppsScriptStatusBarWidget(
             val suffix = if (lib.autoEnable) " [auto]" else ""
             val libName = lib.name
             group.add(object : ToggleAction("$libName$suffix") {
-                override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+                override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
                 override fun isSelected(e: AnActionEvent): Boolean = envService.isLibraryActive(libName)
                 override fun setSelected(e: AnActionEvent, state: Boolean) {
                     envService.setLibraryActive(libName, state)

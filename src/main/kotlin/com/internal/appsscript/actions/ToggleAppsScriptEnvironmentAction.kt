@@ -8,7 +8,7 @@ import com.internal.appsscript.ui.AppsScriptIcons
 
 class ToggleAppsScriptEnvironmentAction : AnAction() {
 
-    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
         val project = e.project
@@ -28,6 +28,6 @@ class ToggleAppsScriptEnvironmentAction : AnAction() {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        AppsScriptEnvironmentService.getInstance(project).toggleEnvironment()
+        AppsScriptEnvironmentService.getInstance(project).toggleEnvironmentAsync()
     }
 }

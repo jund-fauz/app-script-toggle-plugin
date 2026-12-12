@@ -11,7 +11,7 @@ class AppsScriptLibraryChangeListener(
     override fun onChange() {
         if (!project.isDisposed) {
             AppsScriptLibrarySymbolService.getInstance(project).invalidateCache()
-            AppsScriptEnvironmentService.getInstance(project).refreshStatusBar()
+            AppsScriptEnvironmentService.getInstance(project).refreshStatusSnapshotAsync()
         }
     }
 }

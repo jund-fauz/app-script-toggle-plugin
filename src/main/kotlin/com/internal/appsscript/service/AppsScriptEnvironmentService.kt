@@ -8,7 +8,9 @@ import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
+import java.util.concurrent.atomic.AtomicBoolean
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.ex.EditorEx
@@ -39,8 +41,19 @@ data class EnvironmentActionResult(
     val indentUpdated: Boolean = false
 )
 
+data class EnvironmentStatusSnapshot(
+    val initialized: Boolean = false,
+    val enabled: Boolean = false,
+    val activeLibraries: List<String> = emptyList()
+)
+
 @Service(Service.Level.PROJECT)
 class AppsScriptEnvironmentService(private val project: Project) {
+
+    @Volatile
+    private var cachedStatus: EnvironmentStatusSnapshot = EnvironmentStatusSnapshot()
+
+    private val refreshInProgress = AtomicBoolean(false)
 
     private val settings: AppsScriptSettingsState
         get() = AppsScriptSettingsState.getInstance()
@@ -66,6 +79,52 @@ class AppsScriptEnvironmentService(private val project: Project) {
     fun isEnvironmentEnabled(): Boolean {
         if (isBaseTypesActive()) return true
         return settings.libraries.any { libraryMappings.isAssociatedWithProject(it.name) }
+    }
+
+    fun getCachedStatus(): EnvironmentStatusSnapshot {
+        val current = cachedStatus
+        if (!current.initialized) {
+            refreshStatusSnapshotAsync()
+        }
+        return current
+    }
+
+    fun refreshStatusSnapshotNow(): EnvironmentStatusSnapshot {
+        if (project.isDisposed) return cachedStatus
+        val active = ReadAction.compute<List<String>, RuntimeException> {
+            if (project.isDisposed) emptyList() else getActiveLibraryNames()
+        }
+        val snapshot = EnvironmentStatusSnapshot(
+            initialized = true,
+            enabled = active.isNotEmpty(),
+            activeLibraries = active
+        )
+        cachedStatus = snapshot
+        refreshStatusBar()
+        return snapshot
+    }
+
+    fun refreshStatusSnapshotAsync() {
+        if (project.isDisposed) return
+        if (!refreshInProgress.compareAndSet(false, true)) return
+        ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                if (!project.isDisposed) {
+                    refreshStatusSnapshotNow()
+                }
+            } finally {
+                refreshInProgress.set(false)
+            }
+        }
+    }
+
+    private fun updateCachedStatusFromCurrentStateInternal() {
+        val active = getActiveLibraryNames()
+        cachedStatus = EnvironmentStatusSnapshot(
+            initialized = true,
+            enabled = active.isNotEmpty(),
+            activeLibraries = active
+        )
     }
 
     fun getActiveLibraryNames(): List<String> {
@@ -121,6 +180,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 applyAppsScriptTabSpacingInternal()
                 indentApplied = true
             }
+            updateCachedStatusFromCurrentStateInternal()
         }
 
         refreshStatusBar()
@@ -156,6 +216,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
 
             indentRestored = restoreOriginalTabSpacingInternal()
+            updateCachedStatusFromCurrentStateInternal()
         }
 
         refreshStatusBar()
@@ -168,8 +229,28 @@ class AppsScriptEnvironmentService(private val project: Project) {
         return result
     }
 
-    fun toggleEnvironment(): EnvironmentActionResult =
-        if (isEnvironmentEnabled()) disableEnvironment() else enableEnvironment()
+    fun toggleEnvironment(): EnvironmentActionResult {
+        val currentlyEnabled = if (ApplicationManager.getApplication().isDispatchThread && cachedStatus.initialized) {
+            cachedStatus.enabled
+        } else {
+            isEnvironmentEnabled()
+        }
+        return if (currentlyEnabled) disableEnvironment() else enableEnvironment()
+    }
+
+    fun toggleEnvironmentAsync() {
+        if (project.isDisposed) return
+        val current = cachedStatus
+        if (current.initialized) {
+            if (current.enabled) disableEnvironment() else enableEnvironment()
+            return
+        }
+        ApplicationManager.getApplication().executeOnPooledThread {
+            if (project.isDisposed) return@executeOnPooledThread
+            val snapshot = refreshStatusSnapshotNow()
+            if (snapshot.enabled) disableEnvironment() else enableEnvironment()
+        }
+    }
 
     fun setLibraryActive(libraryName: String, active: Boolean) {
         val config = settings.findLibrary(libraryName)
@@ -187,6 +268,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 }
             }
             libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
     }
@@ -196,13 +278,13 @@ class AppsScriptEnvironmentService(private val project: Project) {
         previousName: String? = null,
         syncActivationWithCurrentEnvironment: Boolean = true
     ) {
-        val wasEnvEnabled = isEnvironmentEnabled()
         val lookupName = previousName ?: config.name
-        val wasAssociated = libraryMappings.isAssociatedWithProject(lookupName)
-
         settings.upsertLibrary(config, previousName)
 
         runWriteOnEdt {
+            val wasEnvEnabled = isEnvironmentEnabled()
+            val wasAssociated = libraryMappings.isAssociatedWithProject(lookupName)
+
             syncLibraryModelInternal(config, previousName)
 
             val shouldBeActive = when {
@@ -226,6 +308,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             }
 
             libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
     }
@@ -245,13 +328,14 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 }
             }
             libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
     }
 
     fun syncAllLibraries(configs: List<AppsScriptLibraryConfig>) {
-        val envEnabled = isEnvironmentEnabled()
         runWriteOnEdt {
+            val envEnabled = isEnvironmentEnabled()
             for (config in configs) {
                 syncLibraryModelInternal(config, previousName = null)
             }
@@ -265,6 +349,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 }
             }
             libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
     }

@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.internal.appsscript"
-version = "1.0.1"
+version = "1.0.2"
 
 repositories {
     mavenCentral()
@@ -27,6 +27,7 @@ dependencies {
         bundledPlugin("JavaScript")
         testFramework(TestFrameworkType.Platform)
     }
+    testImplementation("junit:junit:4.13.2")
 }
 
 java {

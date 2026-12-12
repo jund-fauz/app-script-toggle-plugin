@@ -25,11 +25,23 @@
 
         <completion.contributor
             language="JavaScript"
-            order="first"
+            order="last"
             implementationClass="com.internal.appsscript.completion.AppsScriptLibraryCompletionContributor"/>
+
+        <lang.importOptimizer
+            language="JavaScript"
+            id="AppsScript"
+            order="first"
+            implementationClass="com.internal.appsscript.completion.AppsScriptImportOptimizer"/>
 
         <postStartupActivity
             implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="JavaScript">
+        <frameworkIndexingHandler
+            implementation="com.internal.appsscript.completion.AppsScriptLibraryTypeHandler"
+            version="0"/>
     </extensions>
 
     <projectListeners>
