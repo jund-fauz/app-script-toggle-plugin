@@ -9,6 +9,7 @@ import com.intellij.lang.javascript.psi.JSDefinitionExpression
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSNewExpression
+import com.intellij.lang.javascript.psi.JSParameter
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
 import com.intellij.lang.javascript.psi.JSProperty
 import com.intellij.lang.javascript.psi.JSReferenceExpression
@@ -143,7 +144,7 @@ object AppsScriptJSDocStringEnums {
             }
         }
         return when (val parent = value.parent) {
-            is JSArgumentList -> argumentTarget(parent, value)
+            is JSArgumentList -> argumentTarget(value)
             is JSVariable ->
                 if (parent.initializer == value) parent.jsType?.let { Target(TargetKind.INITIALIZER, it) } else null
             is JSProperty ->
@@ -168,7 +169,15 @@ object AppsScriptJSDocStringEnums {
         }
     }
 
-    private fun argumentTarget(arguments: JSArgumentList, argument: PsiElement): Target? {
+    private fun argumentTarget(argument: PsiElement): Target? {
+        val parameter = findParameter(argument) ?: return null
+        if (parameter.isRest) return null
+        return parameter.jsType?.let { Target(TargetKind.ARGUMENT, it) }
+    }
+
+    /** The parameter [argument] of a call is passed for; a rest parameter for every argument from its position on. */
+    fun findParameter(argument: PsiElement): JSParameter? {
+        val arguments = argument.parent as? JSArgumentList ?: return null
         if (argument is JSSpreadExpression) return null
         val allArguments = arguments.arguments
         val index = allArguments.indexOf(argument)
@@ -184,8 +193,7 @@ object AppsScriptJSDocStringEnums {
             else -> null
         } ?: return null
 
-        val parameter = function.parameterVariables.getOrNull(index) ?: return null
-        if (parameter.isRest) return null
-        return parameter.jsType?.let { Target(TargetKind.ARGUMENT, it) }
+        val parameters = function.parameterVariables
+        return parameters.getOrNull(index) ?: parameters.lastOrNull()?.takeIf { it.isRest }
     }
 }

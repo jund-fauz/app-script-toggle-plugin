@@ -60,6 +60,19 @@
             language="JavaScript"
             implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumSuppressor"/>
 
+        <localInspection
+            language="JavaScript"
+            shortName="AppsScriptFlattenedRest"
+            displayName="Array items not allowed by a flattened rest parameter"
+            groupName="Apps Script"
+            enabledByDefault="true"
+            level="WARNING"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestInspection"/>
+
+        <lang.inspectionSuppressor
+            language="JavaScript"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestSuppressor"/>
+
         <postStartupActivity
             implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>
     </extensions>
@@ -68,6 +81,10 @@
         <frameworkIndexingHandler
             implementation="com.internal.appsscript.completion.AppsScriptLibraryTypeHandler"
             version="0"/>
+
+        <frameworkSpecificHandler
+            language="JavaScript"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestExpectedTypeHandler"/>
     </extensions>
 
     <projectListeners>
