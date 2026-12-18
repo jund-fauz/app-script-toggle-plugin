@@ -4,6 +4,7 @@ import com.intellij.application.options.CodeStyle
 import com.intellij.lang.javascript.JavascriptLanguage
 import com.intellij.lang.javascript.library.JSLibraryManager
 import com.intellij.lang.javascript.library.JSLibraryMappings
+import com.intellij.lang.javascript.psi.JSFile
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
@@ -16,13 +17,17 @@ import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.ex.EditorEx
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.project.RootsChangeRescanningInfo
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.wm.WindowManager
+import com.intellij.psi.PsiManager
 import com.intellij.psi.codeStyle.CodeStyleSettingsManager
+import com.intellij.util.FileContentUtilCore
 import com.intellij.webcore.libraries.ScriptingLibraryModel
 import com.internal.appsscript.settings.AppsScriptLibraryConfig
 import com.internal.appsscript.settings.AppsScriptProjectState
@@ -174,7 +179,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 }
             }
 
-            libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            commitLibraryChanges()
 
             if (settings.applyTwoSpaceIndent) {
                 applyAppsScriptTabSpacingInternal()
@@ -213,7 +218,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                     }
                 }
             }
-            libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            commitLibraryChanges()
 
             indentRestored = restoreOriginalTabSpacingInternal()
             updateCachedStatusFromCurrentStateInternal()
@@ -267,7 +272,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                     libraryMappings.disassociateWithProject(libraryName)
                 }
             }
-            libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            commitLibraryChanges()
             updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
@@ -307,7 +312,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 }
             }
 
-            libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            commitLibraryChanges()
             updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
@@ -327,7 +332,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                     libraryManager.removeLibrary(model)
                 }
             }
-            libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            commitLibraryChanges()
             updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
@@ -348,7 +353,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                     }
                 }
             }
-            libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+            commitLibraryChanges()
             updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
@@ -437,6 +442,27 @@ class AppsScriptEnvironmentService(private val project: Project) {
             created.setSourceFileUrls(sourceUrls)
             created.setCompactFileUrls(compactUrls)
             created.frameworkDescriptor = null
+        }
+    }
+
+    private fun commitLibraryChanges() {
+        libraryManager.commitChanges(RootsChangeRescanningInfo.TOTAL_RESCAN)
+        refreshTypeHintsOfOpenFiles()
+    }
+
+    /**
+     * After a library change WebStorm drops the type hints of parameters documented in JSDoc, and only brings them back
+     * once the file is edited. Parsing the open files again restores them. Libraries are shared by all projects, so the
+     * files of every open project are affected.
+     */
+    private fun refreshTypeHintsOfOpenFiles() {
+        for (openProject in ProjectManager.getInstance().openProjects) {
+            DumbService.getInstance(openProject).smartInvokeLater {
+                val files = FileEditorManager.getInstance(openProject).openFiles.filter { file ->
+                    file.isValid && PsiManager.getInstance(openProject).findFile(file) is JSFile
+                }
+                if (files.isNotEmpty()) FileContentUtilCore.reparseFiles(files)
+            }
         }
     }
 
