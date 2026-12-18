@@ -78,11 +78,15 @@
             language="JavaScript"
             implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestSuppressor"/>
 
-        <codeInsight.daemonBoundCodeVisionProvider
-            implementation="com.internal.appsscript.codevision.AppsScriptSpreadsheetCodeVisionProvider"/>
-
-        <config.codeVisionGroupSettingProvider
-            implementation="com.internal.appsscript.codevision.AppsScriptSpreadsheetCodeVisionProvider$SettingProvider"/>
+        <codeInsight.declarativeInlayProvider
+            language="JavaScript"
+            providerId="appsscript.spreadsheet"
+            implementationClass="com.internal.appsscript.hints.AppsScriptSpreadsheetHintsProvider"
+            isEnabledByDefault="true"
+            group="OTHER_GROUP"
+            bundle="messages.AppsScriptBundle"
+            nameKey="inlay.spreadsheet.name"
+            descriptionKey="inlay.spreadsheet.description"/>
 
         <postStartupActivity
             implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>

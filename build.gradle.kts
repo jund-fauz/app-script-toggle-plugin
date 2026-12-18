@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.internal.appsscript"
-version = "1.8.2"
+version = "1.9.0"
 
 repositories {
     mavenCentral()
@@ -59,7 +59,7 @@ intellijPlatform {
               <li>Defines generic types WebStorm leaves open: <code>sheets.map(sheet =&gt; sheet.protectedRanges.find(...))</code> is <code>ProtectedRange[]</code> instead of <code>U[]</code>.</li>
               <li>Accepts arrays for JSDoc-typed rest parameters that the function flattens (<code>flat</code>/<code>lazyFlat</code>), reports wrong items and unknown keys as errors, and completes object keys inside <code>map</code> callbacks passed for them.</li>
               <li>Completes object keys with the caret inside an existing key, replacing it.</li>
-              <li>Shows the name of the spreadsheet a function opens with <code>createRequest</code> above the function.</li>
+              <li>Shows the spreadsheet and the sheets a function opens with <code>createRequest</code> above the function, without the sheets in <code>except</code>.</li>
               <li>Per-library auto-enable configuration; disabling the environment disables all managed Apps Script libraries.</li>
             </ul>
         """.trimIndent()
