@@ -9,7 +9,7 @@ import com.intellij.lang.javascript.psi.JSFile
 import com.intellij.psi.PsiElementVisitor
 
 /**
- * Checks the items of arrays passed to a rest parameter that its function flattens. Replaces WebStorm's own check of
+ * Checks the values, and the items of arrays, passed to a rest parameter that its function flattens. Replaces WebStorm's own check of
  * those arguments, which [AppsScriptFlattenedRestSuppressor] turns off because it rejects every array.
  */
 class AppsScriptFlattenedRestInspection : LocalInspectionTool() {
@@ -22,8 +22,18 @@ class AppsScriptFlattenedRestInspection : LocalInspectionTool() {
             override fun visitJSExpression(node: JSExpression) {
                 super.visitJSExpression(node)
                 val itemType = AppsScriptFlattenedRestParameters.findItemType(node) ?: return
-                val actual = AppsScriptFlattenedRestParameters.arrayArgumentType(node) ?: return
+                val actual = AppsScriptFlattenedRestParameters.checkedArgumentType(node, itemType) ?: return
                 val expected = AppsScriptJSDocStringEnums.enumify(itemType)
+                val unknownKeys = AppsScriptUnknownKeys.find(node, expected)
+                for (property in unknownKeys) {
+                    holder.registerProblem(
+                        property.nameIdentifier ?: property,
+                        "Unknown key '${property.name}' in an object for parameter type " +
+                            AppsScriptJSDocStringEnums.presentableText(expected),
+                        ProblemHighlightType.GENERIC_ERROR_OR_WARNING
+                    )
+                }
+                if (unknownKeys.isNotEmpty()) return
                 if (AppsScriptFlattenedRestParameters.fits(actual, expected)) return
                 val expectedArgument = AppsScriptFlattenedRestParameters.argumentType(expected)
                 holder.registerProblem(

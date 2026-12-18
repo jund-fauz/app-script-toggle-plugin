@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.internal.appsscript"
-version = "1.4.0"
+version = "1.5.0"
 
 repositories {
     mavenCentral()
@@ -57,7 +57,8 @@ intellijPlatform {
               <li>Reports library functions, constants, and classes used without an import as errors, with a quick fix to import them.</li>
               <li>Treats JSDoc unions of bare names such as <code>{MergeAll|MergeVertically}</code> as string enums: only those strings are accepted, and the names are not reported as unresolved types.</li>
               <li>Defines generic types WebStorm leaves open: <code>sheets.map(sheet =&gt; sheet.protectedRanges.find(...))</code> is <code>ProtectedRange[]</code> instead of <code>U[]</code>.</li>
-              <li>Accepts arrays for JSDoc-typed rest parameters that the function flattens (<code>flat</code>/<code>lazyFlat</code>), checks their items, and completes object keys inside <code>map</code> callbacks passed for them.</li>
+              <li>Accepts arrays for JSDoc-typed rest parameters that the function flattens (<code>flat</code>/<code>lazyFlat</code>), reports wrong items and unknown keys as errors, and completes object keys inside <code>map</code> callbacks passed for them.</li>
+              <li>Completes object keys with the caret inside an existing key, replacing it.</li>
               <li>Per-library auto-enable configuration; disabling the environment disables all managed Apps Script libraries.</li>
             </ul>
         """.trimIndent()

@@ -47,6 +47,11 @@
             language="JavaScript"
             implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumCompletionContributor"/>
 
+        <completion.contributor
+            language="JavaScript"
+            order="first"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptExistingKeyCompletionContributor"/>
+
         <localInspection
             language="JavaScript"
             shortName="AppsScriptJSDocStringEnum"
@@ -63,10 +68,10 @@
         <localInspection
             language="JavaScript"
             shortName="AppsScriptFlattenedRest"
-            displayName="Array items not allowed by a flattened rest parameter"
+            displayName="Value not allowed by a flattened rest parameter"
             groupName="Apps Script"
             enabledByDefault="true"
-            level="WARNING"
+            level="ERROR"
             implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestInspection"/>
 
         <lang.inspectionSuppressor

@@ -74,16 +74,21 @@ object AppsScriptFlattenedRestParameters {
     fun argumentType(itemType: JSType): JSType =
         JSCompositeTypeFactory.createUnionType(itemType.source, itemType, JSArrayTypeImpl(itemType, itemType.source))
 
-    /** The type of [argument] if it is an array or may be one, for which WebStorm's own check is wrong. */
-    fun arrayArgumentType(argument: JSExpression): JSType? =
+    /**
+     * The type of [argument] if [AppsScriptFlattenedRestInspection] checks it in place of WebStorm. Single values for a
+     * generic [itemType] are left to WebStorm, which knows the type arguments.
+     */
+    fun checkedArgumentType(argument: JSExpression, itemType: JSType): JSType? =
         JSResolveUtil.getExpressionJSType(argument)?.substitute()?.takeIf { type ->
-            members(type).any { arrayItemType(it) != null }
+            !JSTypeUtils.hasForeignGenericParameter(itemType) || members(type).any { arrayItemType(it) != null }
         }
 
     /** True if [actual], or everything in it after flattening, fits [itemType]. */
     fun fits(actual: JSType, itemType: JSType, depth: Int = 0): Boolean {
         // the type arguments are only known to WebStorm's own inference
         if (JSTypeUtils.hasForeignGenericParameter(itemType)) return true
+        // a library that is not loaded, such as @types/google-apps-script, must not turn every call into an error
+        if (members(itemType).any(AppsScriptUnknownKeys::isUnresolved)) return true
         if (itemType.isDirectlyAssignableType(actual, null)) return true
         if (depth >= MAX_ARRAY_DEPTH) return false
         val members = members(actual.substitute())

@@ -1,6 +1,7 @@
 <html>
 <body>
-Reports arrays passed to a rest parameter whose items do not match its JSDoc type, when the function flattens that
+Reports values and arrays of values passed to a rest parameter that do not match its JSDoc type, including unknown
+object keys, when the function flattens that
 parameter with <code>flat</code> or <code>lazyFlat</code>.
 <p>Such a function accepts single values and arrays of them, so for example:</p>
 <pre><code>
@@ -12,6 +13,7 @@ function addRequests(...array) {
 addRequests({ addSheet: {} })               // accepted
 addRequests(names.map(() => ({ addSheet: {} })))  // accepted
 addRequests(names.map(() => ({ addSheet: 1 })))   // reported
+addRequests({ addSheet: {}, unknown: 1 })   // reported
 </code></pre>
 <!-- tooltip end -->
 <p>Available only when the Apps Script environment is enabled for the project.</p>

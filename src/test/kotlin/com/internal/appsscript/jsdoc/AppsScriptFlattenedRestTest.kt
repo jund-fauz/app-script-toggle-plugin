@@ -2,6 +2,7 @@ package com.internal.appsscript.jsdoc
 
 import com.intellij.codeInspection.ex.InspectionToolRegistrar
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
+import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.internal.appsscript.completion.AppsScriptLibrarySymbolService
 import com.internal.appsscript.service.AppsScriptEnvironmentService
@@ -19,6 +20,7 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
             "schema.d.ts",
             """
             declare namespace Schema {
+              interface Empty {}
               interface Range { sheetId?: number | undefined; title?: string | undefined }
               interface AddRange { range?: Range | undefined }
               interface Request { addRange?: AddRange | undefined; deleteRange?: Range | undefined }
@@ -55,6 +57,20 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
                 const inner = array => array.flat()
                 return this
               }
+              /** @param {Object} items */
+              obj(...items) { return items.flat() }
+              /** @param {object} items */
+              lower(...items) { return items.flat() }
+              /** @param {*} items */
+              anyType(...items) { return items.flat() }
+              /** @param {Object<string, number>} items */
+              dict(...items) { return items.flat() }
+              /** @param {Schema.Empty} items */
+              empty(...items) { return items.flat() }
+              /** @param {string|Schema.Request} items */
+              mixed(...items) { return items.flat() }
+              /** @param {Missing.Thing} items */
+              unresolved(...items) { return items.flat() }
               /**
                * @param {string} name
                * @param {Schema.Request} items
@@ -123,7 +139,10 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
 
     private fun problems(call: String): List<String> {
         configure(call)
-        return myFixture.doHighlighting().mapNotNull { it.description }.filter { "not assignable" in it }
+        return myFixture.doHighlighting()
+            .filter { it.description != null && ("not assignable" in it.description || "Unknown key" in it.description) }
+            .onEach { assertEquals(it.description, HighlightSeverity.ERROR, it.severity) }
+            .map { it.description }
     }
 
     private fun assertAccepted(call: String) = assertEquals(call, emptyList<String>(), problems(call))
@@ -146,6 +165,13 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
         assertAccepted("addRequests(mlProts.map(prot => ({ deleteRange: { sheetId: prot } })))")
         assertAccepted("addRequests(prots.length ? prots.map(prot => ({ addRange: {} })) : { addRange: {} })")
         assertAccepted("named('a', { addRange: {} }, prots.map(prot => ({ addRange: {} })))")
+        assertAccepted("obj({ a: 1 }, prots.map(prot => ({ a: 1 })))")
+        assertAccepted("lower({ a: 1 }, prots.map(prot => ({ a: 1 })))")
+        assertAccepted("anyType({ a: 1 }, prots.map(prot => ({ a: 1 })))")
+        assertAccepted("dict({ a: 1 }, prots.map(prot => ({ a: 1 })))")
+        assertAccepted("empty({ a: 1 }, prots.map(prot => ({ a: 1 })))")
+        assertAccepted("mixed('a', ['b'], prots.map(prot => ({ addRange: {} })))")
+        assertAccepted("unresolved({ a: 1 }, prots.map(prot => ({ a: 1 })))")
         assertAccepted("generic(prots, prots.map(prot => ({ other: 1 })))")
     }
 
@@ -159,8 +185,38 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
         assertReported("named('a', prots.map(prot => ({ addRange: 1 })))")
     }
 
+    fun testReportsUnknownKeys() {
+        for (call in listOf(
+            "addRequests({ addRange: {}, bad: 1 })",
+            "addRequests([{ addRange: {}, bad: 1 }])",
+            "addRequests(prots.map(prot => ({ addRange: {}, bad: 1 })))",
+            "addRequests(prots.map(prot => { return { addRange: {}, bad: 1 } }))",
+            "addRequests(mlProts.map(prot => ({ addRange: {}, bad: 1 })))",
+            "addRequests(prots.map(prot => ({ addRange: { range: { sheetId: 1, bad: 1 } } })))",
+            "addRequests({ bad: 1 })"
+        )) {
+            val problems = problems(call)
+            assertEquals("$call: $problems", 1, problems.size)
+            assertTrue("$call: $problems", "Unknown key 'bad'" in problems.single())
+        }
+        assertAccepted("addRequests({ addRange: {}, ['a' + 1]: 1 })")
+    }
+
     fun testArrayStaysReportedWhenParameterIsNotFlattened() {
-        assertReported("addEach(prots.map(prot => ({ addRange: {} })))")
+        configure("addEach(prots.map(prot => ({ addRange: {} })))")
+        assertTrue(myFixture.doHighlighting().any { "not assignable" in it.description.orEmpty() })
+    }
+
+    fun testCompletesInsideExistingKey() {
+        assertKeys("addRequests(prots.map(prot => ({ <caret>addRange: {} })))", "addRange", "deleteRange")
+        assertKeys("addRequests(prots.map(prot => ({ addRange: { range: { she<caret>etId: 1 } } })))", "sheetId")
+        configure("addRequests(prots.map(prot => ({ d<caret>ddRange: { sheetId: 1 } })))")
+        myFixture.completeBasic()
+        myFixture.lookupElements?.let { items ->
+            myFixture.lookup.currentItem = items.single { it.lookupString == "deleteRange" }
+            myFixture.finishLookup('\n')
+        }
+        assertTrue(myFixture.file.text, "({ deleteRange: { sheetId: 1 } })" in myFixture.file.text)
     }
 
     fun testCompletesKeysOfItems() {
