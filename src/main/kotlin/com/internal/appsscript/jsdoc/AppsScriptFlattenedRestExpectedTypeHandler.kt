@@ -13,8 +13,8 @@ class AppsScriptFlattenedRestExpectedTypeHandler : JSFrameworkSpecificHandler {
 
     override fun findExpectedType(element: PsiElement, parent: PsiElement?, expectedTypeKind: JSExpectedTypeKind): JSType? {
         val itemType = AppsScriptFlattenedRestParameters.findItemType(element)
-            ?: return AppsScriptFlattenedRestParameters.findMappedItemType(element)
-                ?.let(AppsScriptFlattenedRestParameters::argumentType)
-        return AppsScriptFlattenedRestParameters.argumentType(itemType)
+            ?: AppsScriptFlattenedRestParameters.findMappedItemType(element)
+            ?: return null
+        return AppsScriptFlattenedRestParameters.argumentType(AppsScriptJSDocStringEnums.enumify(itemType))
     }
 }

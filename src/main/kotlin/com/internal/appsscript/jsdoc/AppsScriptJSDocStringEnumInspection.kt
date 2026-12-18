@@ -7,7 +7,10 @@ import com.intellij.lang.javascript.psi.JSConditionalExpression
 import com.intellij.lang.javascript.psi.JSElementVisitor
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFile
+import com.intellij.lang.javascript.psi.JSObjectLiteralExpression
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
+import com.intellij.lang.javascript.psi.JSProperty
+import com.intellij.lang.javascript.psi.JSType
 import com.intellij.lang.javascript.psi.resolve.JSResolveUtil
 import com.intellij.psi.PsiElementVisitor
 
@@ -28,8 +31,9 @@ class AppsScriptJSDocStringEnumInspection : LocalInspectionTool() {
                 // their parts are checked instead
                 if (node is JSConditionalExpression || node is JSParenthesizedExpression) return
                 val (target, expected) = AppsScriptJSDocStringEnums.findTarget(node) ?: return
-                val actual = JSResolveUtil.getExpressionJSType(node) ?: return
-                if (expected.isDirectlyAssignableType(actual, null)) return
+                val actual = findMismatch(node, expected) ?: return
+                // reported on the property
+                if (node is JSObjectLiteralExpression && node.properties.any(::hasMismatch)) return
                 holder.registerProblem(
                     node,
                     "${target.kind.valueLabel} ${AppsScriptJSDocStringEnums.presentableText(actual)} is not assignable to " +
@@ -38,5 +42,15 @@ class AppsScriptJSDocStringEnumInspection : LocalInspectionTool() {
                 )
             }
         }
+    }
+
+    /** The type of [value] if it does not fit [expected]. */
+    private fun findMismatch(value: JSExpression, expected: JSType): JSType? =
+        JSResolveUtil.getExpressionJSType(value)?.takeUnless { expected.isDirectlyAssignableType(it, null) }
+
+    private fun hasMismatch(property: JSProperty): Boolean {
+        val value = property.value ?: return false
+        val (_, expected) = AppsScriptJSDocStringEnums.findTarget(value) ?: return false
+        return findMismatch(value, expected) != null
     }
 }

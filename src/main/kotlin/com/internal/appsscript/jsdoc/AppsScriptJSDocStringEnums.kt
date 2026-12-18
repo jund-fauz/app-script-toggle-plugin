@@ -1,13 +1,16 @@
 package com.internal.appsscript.jsdoc
 
 import com.intellij.lang.javascript.DialectDetector
+import com.intellij.lang.javascript.dialects.JSDialectSpecificHandlersFactory
 import com.intellij.lang.javascript.psi.JSArgumentList
 import com.intellij.lang.javascript.psi.JSAssignmentExpression
 import com.intellij.lang.javascript.psi.JSCallExpression
 import com.intellij.lang.javascript.psi.JSConditionalExpression
 import com.intellij.lang.javascript.psi.JSDefinitionExpression
+import com.intellij.lang.javascript.psi.JSExpectedTypeKind
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
+import com.intellij.lang.javascript.psi.JSLiteralExpression
 import com.intellij.lang.javascript.psi.JSNewExpression
 import com.intellij.lang.javascript.psi.JSParameter
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
@@ -36,6 +39,9 @@ import com.internal.appsscript.service.AppsScriptEnvironmentService
  * Apps Script code documents string enums this way, while WebStorm reads each name as an unknown type: it warns about
  * every name and rejects every string passed for it, unless `string` is added to the union, which accepts any string.
  *
+ * A name that is a string constant, such as `MergeAll` after `const MergeAll = 'MERGE_ALL'`, stands for the value of the
+ * constant instead, also outside a union.
+ *
  * Values read from such a type get the literal union through [enumify] while WebStorm evaluates expression types.
  * Declared types (parameters, `@type`, `@return`) are read without that hook, so the places that assign to them are
  * checked by [AppsScriptJSDocStringEnumInspection] in place of WebStorm's own check.
@@ -53,6 +59,7 @@ object AppsScriptJSDocStringEnums {
         INITIALIZER("Initializer type", "variable type"),
         ASSIGNMENT("Assigned expression type", "type"),
         RETURN("Returned expression type", "type"),
+        PROPERTY("Property type", "type"),
     }
 
     fun isEnabled(element: PsiElement): Boolean {
@@ -71,7 +78,7 @@ object AppsScriptJSDocStringEnums {
         return type.transformTypeHierarchy { t ->
             when (t) {
                 is JSUnionType -> enumifyUnion(t, fromTypedef)
-                is JSTypeImpl -> expandTypedef(t, depth, fromTypedef) ?: t
+                is JSTypeImpl -> constantLiteral(t, fromTypedef, allowTypes = false) ?: expandTypedef(t, depth, fromTypedef) ?: t
                 else -> t
             }
         }
@@ -89,12 +96,35 @@ object AppsScriptJSDocStringEnums {
 
     private fun enumifyUnion(union: JSUnionType, fromTypedef: Boolean): JSType {
         val members = union.types
-        if (members.size < 2 || members.none { isEnumMemberName(it, fromTypedef) }) return union
-        val converted = members.map { member ->
-            if (isEnumMemberName(member, fromTypedef)) JSStringLiteralTypeImpl(member.typeText, false, member.source) else member
+        val literals = members.map { member ->
+            if (isEnumMemberName(member, fromTypedef)) JSStringLiteralTypeImpl((member as JSTypeImpl).typeText, false, member.source)
+            else constantLiteral(member, fromTypedef, allowTypes = false)
         }
+        // the members may already be converted when the union is visited
+        if (literals.all { it == null } && members.none { it is JSStringLiteralTypeImpl }) return union
+        val converted = members.mapIndexed { index, member ->
+            // next to other enum members, `Text` is the constant rather than the DOM type of the same name
+            literals[index] ?: constantLiteral(member, fromTypedef, allowTypes = true) ?: member
+        }
+        if (converted.indices.all { converted[it] === members[it] }) return union
         return JSCompositeTypeFactory.createUnionType(union.source, converted)
     }
+
+    /**
+     * The value of a name that is a string constant, such as `MergeAll` after `const MergeAll = 'MERGE_ALL'`. A name
+     * that is a type as well counts only with [allowTypes].
+     */
+    private fun constantLiteral(type: JSType, fromTypedef: Boolean, allowTypes: Boolean): JSType? {
+        if (type !is JSTypeImpl || !fromTypedef && !isFromJSDoc(type) || !IDENTIFIER.matches(type.typeText)) return null
+        val declarations = type.resolveType().declarations
+        if (declarations.isEmpty() || !allowTypes && declarations.any { it !is JSVariable }) return null
+        val value = declarations.firstNotNullOfOrNull { (it as? JSVariable)?.let(::stringValue) } ?: return null
+        return JSStringLiteralTypeImpl(value, false, type.source)
+    }
+
+    /** The index does not hold the text of string initializers, so this parses the file of the constant if needed. */
+    private fun stringValue(variable: JSVariable): String? =
+        (variable.initializer as? JSLiteralExpression)?.takeIf { it.isQuotedLiteral }?.stringValue
 
     /** Expands `@typedef {A|B} Name`, so that values of type `Name` get the literal union too. */
     private fun expandTypedef(type: JSTypeImpl, depth: Int, fromTypedef: Boolean): JSType? {
@@ -113,7 +143,8 @@ object AppsScriptJSDocStringEnums {
     }
 
     private fun memberText(type: JSType): String =
-        (type as? JSStringLiteralTypeImpl)?.literal?.let { "'$it'" } ?: type.getTypeText(JSType.TypeTextFormat.PRESENTABLE)
+        (type as? JSStringLiteralTypeImpl)?.literal?.let { "'$it'" }
+            ?: type.getTypeText(JSType.TypeTextFormat.PRESENTABLE).replace('"', '\'')
 
     /** The string values allowed by an enumified type: the literal members of its union. */
     fun literalValues(type: JSType): List<String> {
@@ -148,7 +179,7 @@ object AppsScriptJSDocStringEnums {
             is JSVariable ->
                 if (parent.initializer == value) parent.jsType?.let { Target(TargetKind.INITIALIZER, it) } else null
             is JSProperty ->
-                if (parent.value == value) parent.jsType?.let { Target(TargetKind.INITIALIZER, it) } else null
+                if (parent.value == value) propertyTarget(parent, value) else null
             is JSAssignmentExpression -> {
                 if (parent.rOperand != value) return null
                 val definition = parent.lOperand as? JSDefinitionExpression ?: return null
@@ -167,6 +198,14 @@ object AppsScriptJSDocStringEnums {
             }
             else -> null
         }
+    }
+
+    /** From the `@type` of the property, or else from what the object is passed for, such as `{logic?: And|Or}`. */
+    private fun propertyTarget(property: JSProperty, value: PsiElement): Target? {
+        property.jsType?.takeIf { enumify(it) !== it }?.let { return Target(TargetKind.INITIALIZER, it) }
+        val expected = (value as? JSExpression)
+            ?.let { JSDialectSpecificHandlersFactory.findExpectedType(it, JSExpectedTypeKind.EXPECTED) }
+        return expected?.let { Target(TargetKind.PROPERTY, it) }
     }
 
     private fun argumentTarget(argument: PsiElement): Target? {
