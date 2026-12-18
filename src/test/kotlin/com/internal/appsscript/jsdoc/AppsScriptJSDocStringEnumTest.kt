@@ -24,6 +24,10 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
              * @return {Left|Right}
              */
             function flip(side) { return side === 'Left' ? 'Right' : 'Left' }
+
+            var PasteNormal = 'PASTE_NORMAL', PasteFormat = 'PASTE_FORMAT', Raw = 'RAW'
+            /** @param {PasteNormal|PasteFormat} type */
+            function paste(type) { return type }
             """.trimIndent()
         )
         val dts = myFixture.addFileToProject(
@@ -147,6 +151,59 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
         const side = flip('Left')
         flip(side)
         flip(${notAllowed("Argument", "Up", "parameter type", "'Left' | 'Right'")})
+        """
+    )
+
+    fun testConstantsStandForTheirValue() = check(
+        """
+        const Text = 'TEXT', Background = 'BACKGROUND', And = '&&', Or = '||', Other = 'OTHER'
+        /** @typedef {And|Or} Logic */
+
+        /**
+         * @param {Text|Background} type
+         * @param {{logic?: And|Or, other?: Logic}} options
+         */
+        function setColor(type, options = {}) { return [type, options] }
+        /** @param {Other} type */
+        function single(type) { return type }
+
+        setColor(Text)
+        setColor('BACKGROUND', {logic: Or, other: And})
+        setColor(<warning descr="Argument type 'OTHER' is not assignable to parameter type 'TEXT' | 'BACKGROUND'">Other</warning>)
+        setColor(${notAllowed("Argument", "Text", "parameter type", "'TEXT' | 'BACKGROUND'")})
+        setColor(Text, {logic: ${notAllowed("Property", "XX", "type", "'&&' | '||'")}})
+        single(Other)
+        single(${notAllowed("Argument", "Nope", "parameter type", "'OTHER'")})
+        """
+    )
+
+    fun testLibraryConstantsStandForTheirValue() = check(
+        """
+        const { paste, PasteNormal, Raw } = MASTER
+        paste(PasteNormal)
+        paste(MASTER.PasteFormat)
+        paste(<warning descr="Argument type 'RAW' is not assignable to parameter type 'PASTE_NORMAL' | 'PASTE_FORMAT'">Raw</warning>)
+        """
+    )
+
+    fun testConstantsOfFilesThatAreNotOpen() {
+        myFixture.addFileToProject("Constants.js", "var Ascending = 'ASC',\n  Descending = 'DESC'")
+        check(
+            """
+            /** @param {Ascending|Descending} order */
+            function sort(order) { return order }
+            sort('ASC')
+            sort(${notAllowed("Argument", "Ascending", "parameter type", "'ASC' | 'DESC'")})
+            """
+        )
+    }
+
+    fun testConstantsInOptionsOfFlattenedRestParameters() = check(
+        """
+        const And = '&&', Or = '||'
+        /** @param {string|{logic?: And|Or}} values */
+        function includes(...values) { return values.flat() }
+        includes('a', {logic: Or})
         """
     )
 

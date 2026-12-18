@@ -5,6 +5,8 @@ Reports strings that are not allowed by a JSDoc string enum, a union of bare nam
 <p>While the Apps Script environment is enabled, each such name means the string with the same text, so only those
 strings can be passed, assigned, or returned. The names are no longer reported as unresolved types, and
 <code>string</code> does not need to be added to the union.</p>
+<p>A name that is a string constant, such as <code>MergeAll</code> after <code>const MergeAll = 'MERGE_ALL'</code>,
+stands for the value of the constant: <code>MergeAll</code> and <code>'MERGE_ALL'</code> are accepted.</p>
 <p><b>Example:</b></p>
 <pre><code>
 /** @param {MergeAll|MergeVertically|MergeHorizontally} mergeType */
