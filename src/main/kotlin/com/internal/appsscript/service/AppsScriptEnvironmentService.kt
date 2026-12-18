@@ -489,7 +489,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
         val shouldApply = settings.applyTwoSpaceIndent
         val hasBackup = projectState.state.hasIndentBackup
 
-        if (shouldApply && !hasBackup) {
+        if (shouldApply && (!hasBackup || isProjectCodeStyleLost())) {
             runWriteOnEdt {
                 applyAppsScriptTabSpacingInternal()
             }
@@ -498,6 +498,15 @@ class AppsScriptEnvironmentService(private val project: Project) {
                 restoreOriginalTabSpacingInternal()
             }
         }
+    }
+
+    /**
+     * The indent is kept in the project's code style, separately from [AppsScriptProjectState]. Without
+     * `.idea/codeStyles` the project is back on the IDE's indent, although the state says it was applied.
+     */
+    private fun isProjectCodeStyleLost(): Boolean {
+        val manager = CodeStyleSettingsManager.getInstance(project)
+        return !manager.USE_PER_PROJECT_SETTINGS || manager.mainProjectCodeStyle == null
     }
 
     private fun applyAppsScriptTabSpacingInternal() {
