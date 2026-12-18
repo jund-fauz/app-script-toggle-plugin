@@ -1,0 +1,17 @@
+<html>
+<body>
+Reports strings that are not allowed by a JSDoc string enum, a union of bare names that are not types, such as
+<code>{MergeAll|MergeVertically|MergeHorizontally}</code>.
+<p>While the Apps Script environment is enabled, each such name means the string with the same text, so only those
+strings can be passed, assigned, or returned. The names are no longer reported as unresolved types, and
+<code>string</code> does not need to be added to the union.</p>
+<p><b>Example:</b></p>
+<pre><code>
+/** @param {MergeAll|MergeVertically|MergeHorizontally} mergeType */
+function merge(mergeType) {}
+
+merge('MergeAll')   // OK
+merge('MergeAcross') // reported
+</code></pre>
+</body>
+</html>

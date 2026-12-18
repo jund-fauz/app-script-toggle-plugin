@@ -1,0 +1,191 @@
+package com.internal.appsscript.jsdoc
+
+import com.intellij.lang.javascript.DialectDetector
+import com.intellij.lang.javascript.psi.JSArgumentList
+import com.intellij.lang.javascript.psi.JSAssignmentExpression
+import com.intellij.lang.javascript.psi.JSCallExpression
+import com.intellij.lang.javascript.psi.JSConditionalExpression
+import com.intellij.lang.javascript.psi.JSDefinitionExpression
+import com.intellij.lang.javascript.psi.JSExpression
+import com.intellij.lang.javascript.psi.JSFunction
+import com.intellij.lang.javascript.psi.JSNewExpression
+import com.intellij.lang.javascript.psi.JSParenthesizedExpression
+import com.intellij.lang.javascript.psi.JSProperty
+import com.intellij.lang.javascript.psi.JSReferenceExpression
+import com.intellij.lang.javascript.psi.JSReturnStatement
+import com.intellij.lang.javascript.psi.JSSpreadExpression
+import com.intellij.lang.javascript.psi.JSType
+import com.intellij.lang.javascript.psi.JSVariable
+import com.intellij.lang.javascript.psi.ecmal4.JSClass
+import com.intellij.lang.javascript.psi.jsdoc.JSDocComment
+import com.intellij.lang.javascript.psi.stubs.JSImplicitElement
+import com.intellij.lang.javascript.psi.types.JSCompositeTypeFactory
+import com.intellij.lang.javascript.psi.types.JSStringLiteralTypeImpl
+import com.intellij.lang.javascript.psi.types.JSTypeImpl
+import com.intellij.lang.javascript.psi.types.JSUnionType
+import com.intellij.psi.PsiElement
+import com.intellij.psi.util.PsiTreeUtil
+import com.internal.appsscript.completion.AppsScriptLibraryTypeHandler
+import com.internal.appsscript.service.AppsScriptEnvironmentService
+
+/**
+ * Treats bare names that resolve to nothing inside a JSDoc union, such as
+ * `{MergeAll|MergeVertically|MergeHorizontally}`, as the string literals `'MergeAll' | 'MergeVertically' | ...`.
+ *
+ * Apps Script code documents string enums this way, while WebStorm reads each name as an unknown type: it warns about
+ * every name and rejects every string passed for it, unless `string` is added to the union, which accepts any string.
+ *
+ * Values read from such a type get the literal union through [enumify] while WebStorm evaluates expression types.
+ * Declared types (parameters, `@type`, `@return`) are read without that hook, so the places that assign to them are
+ * checked by [AppsScriptJSDocStringEnumInspection] in place of WebStorm's own check.
+ */
+object AppsScriptJSDocStringEnums {
+
+    private val IDENTIFIER = Regex("[A-Za-z_$][\\w$]*")
+    private const val MAX_TYPEDEF_DEPTH = 5
+
+    /** What a value is assigned to, and the literal union it must fit. */
+    class Target(val kind: TargetKind, val declaredType: JSType)
+
+    enum class TargetKind(val valueLabel: String, val targetLabel: String) {
+        ARGUMENT("Argument type", "parameter type"),
+        INITIALIZER("Initializer type", "variable type"),
+        ASSIGNMENT("Assigned expression type", "type"),
+        RETURN("Returned expression type", "type"),
+    }
+
+    fun isEnabled(element: PsiElement): Boolean {
+        val file = element.containingFile ?: return false
+        if (DialectDetector.isTypeScript(file)) return false
+        return AppsScriptEnvironmentService.getInstance(element.project).isEnvironmentEnabled()
+    }
+
+    /** Returns [type] with its enum-like unions turned into string literal unions, or [type] itself if it has none. */
+    fun enumify(type: JSType): JSType = enumify(type, 0)
+
+    /** [depth] > 0 inside a typedef value, whose types come from JSDoc but are not marked as such. */
+    private fun enumify(type: JSType, depth: Int): JSType {
+        if (depth > MAX_TYPEDEF_DEPTH) return type
+        val fromTypedef = depth > 0
+        return type.transformTypeHierarchy { t ->
+            when (t) {
+                is JSUnionType -> enumifyUnion(t, fromTypedef)
+                is JSTypeImpl -> expandTypedef(t, depth, fromTypedef) ?: t
+                else -> t
+            }
+        }
+    }
+
+    /** True if [type] is a bare name that resolves to no type or value. */
+    private fun isEnumMemberName(type: JSType, fromTypedef: Boolean): Boolean {
+        if (type !is JSTypeImpl || !fromTypedef && !isFromJSDoc(type)) return false
+        if (!IDENTIFIER.matches(type.typeText)) return false
+        return type.resolveType().declarations.isEmpty()
+    }
+
+    /** Cheap filter run before resolving names: the type hook sees every type WebStorm evaluates. */
+    private fun isFromJSDoc(type: JSType): Boolean = type.sourceElement is JSDocComment
+
+    private fun enumifyUnion(union: JSUnionType, fromTypedef: Boolean): JSType {
+        val members = union.types
+        if (members.size < 2 || members.none { isEnumMemberName(it, fromTypedef) }) return union
+        val converted = members.map { member ->
+            if (isEnumMemberName(member, fromTypedef)) JSStringLiteralTypeImpl(member.typeText, false, member.source) else member
+        }
+        return JSCompositeTypeFactory.createUnionType(union.source, converted)
+    }
+
+    /** Expands `@typedef {A|B} Name`, so that values of type `Name` get the literal union too. */
+    private fun expandTypedef(type: JSTypeImpl, depth: Int, fromTypedef: Boolean): JSType? {
+        if (!fromTypedef && !isFromJSDoc(type) || !IDENTIFIER.matches(type.typeText)) return null
+        val declarations = type.resolveType().declarations
+        if (declarations.isEmpty() || declarations.any { it !is JSImplicitElement }) return null
+        val value = type.jsTypedef ?: return null
+        val enumified = enumify(value, depth + 1)
+        return enumified.takeIf { it !== value }
+    }
+
+    /** [type] as text, with string literals in single quotes as JavaScript writes them: `'MergeAll' | 'MergeVertically'`. */
+    fun presentableText(type: JSType): String {
+        val members = (type as? JSUnionType)?.types ?: return memberText(type)
+        return members.joinToString(" | ", transform = ::memberText)
+    }
+
+    private fun memberText(type: JSType): String =
+        (type as? JSStringLiteralTypeImpl)?.literal?.let { "'$it'" } ?: type.getTypeText(JSType.TypeTextFormat.PRESENTABLE)
+
+    /** The string values allowed by an enumified type: the literal members of its union. */
+    fun literalValues(type: JSType): List<String> {
+        val members = (type as? JSUnionType)?.types ?: listOf(type)
+        return members.mapNotNull { (it as? JSStringLiteralTypeImpl)?.literal }
+    }
+
+    /**
+     * The declared type [expression] is assigned to, already enumified, if that type has an enum-like union. Null for
+     * any other position or type, where WebStorm's own checks stay in charge.
+     */
+    fun findTarget(expression: JSExpression): Pair<Target, JSType>? {
+        val target = findDeclaredTarget(expression) ?: return null
+        val enumified = enumify(target.declaredType)
+        if (enumified === target.declaredType) return null
+        return target to enumified
+    }
+
+    private fun findDeclaredTarget(expression: JSExpression): Target? {
+        var value: PsiElement = expression
+        while (true) {
+            val parent = value.parent
+            // each branch of `a ? b : c` is checked on its own, like TypeScript does
+            if (parent is JSParenthesizedExpression || parent is JSConditionalExpression && parent.condition != value) {
+                value = parent
+            } else {
+                break
+            }
+        }
+        return when (val parent = value.parent) {
+            is JSArgumentList -> argumentTarget(parent, value)
+            is JSVariable ->
+                if (parent.initializer == value) parent.jsType?.let { Target(TargetKind.INITIALIZER, it) } else null
+            is JSProperty ->
+                if (parent.value == value) parent.jsType?.let { Target(TargetKind.INITIALIZER, it) } else null
+            is JSAssignmentExpression -> {
+                if (parent.rOperand != value) return null
+                val definition = parent.lOperand as? JSDefinitionExpression ?: return null
+                val reference = definition.expression as? JSReferenceExpression ?: return null
+                val type = when (val resolved = reference.resolve()) {
+                    is JSVariable -> resolved.jsType
+                    is JSProperty -> resolved.jsType
+                    else -> null
+                }
+                type?.let { Target(TargetKind.ASSIGNMENT, it) }
+            }
+            is JSReturnStatement -> {
+                val function = PsiTreeUtil.getParentOfType(parent, JSFunction::class.java) ?: return null
+                if (function.isAsync || function.isGenerator) return null
+                function.returnType?.let { Target(TargetKind.RETURN, it) }
+            }
+            else -> null
+        }
+    }
+
+    private fun argumentTarget(arguments: JSArgumentList, argument: PsiElement): Target? {
+        if (argument is JSSpreadExpression) return null
+        val allArguments = arguments.arguments
+        val index = allArguments.indexOf(argument)
+        if (index < 0 || allArguments.take(index).any { it is JSSpreadExpression }) return null
+
+        val call = arguments.parent as? JSCallExpression ?: return null
+        val callee = call.methodExpression as? JSReferenceExpression ?: return null
+        val function = when (val resolved = callee.resolve()) {
+            is JSFunction -> resolved
+            is JSClass -> if (call is JSNewExpression) resolved.constructor else null
+            // `const { merge } = LIBRARY`
+            is JSVariable -> AppsScriptLibraryTypeHandler.resolveDestructuredLibraryMember(resolved)?.second as? JSFunction
+            else -> null
+        } ?: return null
+
+        val parameter = function.parameterVariables.getOrNull(index) ?: return null
+        if (parameter.isRest) return null
+        return parameter.jsType?.let { Target(TargetKind.ARGUMENT, it) }
+    }
+}

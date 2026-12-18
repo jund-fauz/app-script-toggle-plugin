@@ -43,6 +43,23 @@
             level="ERROR"
             implementationClass="com.internal.appsscript.inspection.AppsScriptMissingLibraryImportInspection"/>
 
+        <completion.contributor
+            language="JavaScript"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumCompletionContributor"/>
+
+        <localInspection
+            language="JavaScript"
+            shortName="AppsScriptJSDocStringEnum"
+            displayName="Value not allowed by JSDoc string enum"
+            groupName="Apps Script"
+            enabledByDefault="true"
+            level="WARNING"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumInspection"/>
+
+        <lang.inspectionSuppressor
+            language="JavaScript"
+            implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumSuppressor"/>
+
         <postStartupActivity
             implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>
     </extensions>
