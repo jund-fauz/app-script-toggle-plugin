@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.internal.appsscript"
-version = "1.2.0"
+version = "1.3.0"
 
 repositories {
     mavenCentral()
@@ -56,6 +56,7 @@ intellijPlatform {
               <li>Autocomplete for constants, functions, and classes from active imported libraries with automatic top-of-file destructuring imports (<code>const { a, b } = LIBRARY</code>).</li>
               <li>Reports library functions, constants, and classes used without an import as errors, with a quick fix to import them.</li>
               <li>Treats JSDoc unions of bare names such as <code>{MergeAll|MergeVertically}</code> as string enums: only those strings are accepted, and the names are not reported as unresolved types.</li>
+              <li>Defines generic types WebStorm leaves open: <code>sheets.map(sheet =&gt; sheet.protectedRanges.find(...))</code> is <code>ProtectedRange[]</code> instead of <code>U[]</code>.</li>
               <li>Per-library auto-enable configuration; disabling the environment disables all managed Apps Script libraries.</li>
             </ul>
         """.trimIndent()

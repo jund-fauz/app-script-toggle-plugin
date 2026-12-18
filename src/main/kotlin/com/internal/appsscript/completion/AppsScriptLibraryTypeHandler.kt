@@ -11,6 +11,7 @@ import com.intellij.lang.javascript.psi.resolve.JSEvaluateContext
 import com.intellij.lang.javascript.psi.resolve.JSTypeEvaluator
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementResolveResult
+import com.internal.appsscript.generics.AppsScriptGenericTypes
 import com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnums
 
 /**
@@ -32,12 +33,16 @@ class AppsScriptLibraryTypeHandler : FrameworkIndexingHandler() {
         return evaluator.addTypeFromResolveResult(propertyName, PsiElementResolveResult(targetDeclaration))
     }
 
-    /** Gives values typed with a JSDoc string enum such as `{MergeAll|MergeVertically}` its literal union. */
+    /**
+     * Defines the generic parameters WebStorm leaves open in the result of a call, and gives values typed with a JSDoc
+     * string enum such as `{MergeAll|MergeVertically}` its literal union.
+     */
     override fun adjustTypeBeforeAdd(type: JSType, context: JSEvaluateContext): JSType {
-        val enumified = AppsScriptJSDocStringEnums.enumify(type)
-        if (enumified === type) return type
-        val element = type.sourceElement ?: return type
-        return if (AppsScriptJSDocStringEnums.isEnabled(element)) enumified else type
+        val defined = AppsScriptGenericTypes.defineOpenGenerics(type, context)
+        val enumified = AppsScriptJSDocStringEnums.enumify(defined)
+        if (enumified === defined) return defined
+        val element = defined.sourceElement ?: return defined
+        return if (AppsScriptJSDocStringEnums.isEnabled(element)) enumified else defined
     }
 
     companion object {
