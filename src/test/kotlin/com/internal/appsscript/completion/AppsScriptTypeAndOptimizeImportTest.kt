@@ -260,12 +260,8 @@ class AppsScriptTypeAndOptimizeImportTest : BasePlatformTestCase() {
             """.trimIndent()
         )
 
-        val lookups = myFixture.completeBasic().orEmpty()
-        val hasMasterAutoImport = lookups.any { el ->
-            val presentation = com.intellij.codeInsight.lookup.LookupElementPresentation()
-            el.renderElement(presentation)
-            el.lookupString == "initStorage" && presentation.tailText?.contains("auto-import from MASTER") == true
-        }
-        assertTrue("Object literal value position should still offer auto-import from MASTER", hasMasterAutoImport)
+        // The auto-import is the only match, so it is inserted right away
+        myFixture.completeBasic()
+        myFixture.checkResult("const { initStorage } = MASTER\n\nconst obj = { handler: initStorage(<caret>) }")
     }
 }

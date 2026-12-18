@@ -1,0 +1,17 @@
+<html>
+<body>
+Reports functions, constants, and classes from active Apps Script libraries that are used without being imported.
+<p>Apps Script exposes library members only through the library object, so using them directly fails at runtime
+with a <code>ReferenceError</code>.</p>
+<p><b>Example:</b></p>
+<pre><code>
+const storage = initStorage({})
+</code></pre>
+<p>After the quick fix is applied:</p>
+<pre><code>
+const { initStorage } = MASTER
+
+const storage = initStorage({})
+</code></pre>
+</body>
+</html>

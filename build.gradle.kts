@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.internal.appsscript"
-version = "1.0.2"
+version = "1.1.0"
 
 repositories {
     mavenCentral()
@@ -54,6 +54,7 @@ intellijPlatform {
               <li>Automatically sets JavaScript indentation to 2 spaces when enabled and restores original indentation settings when disabled.</li>
               <li>Import and configure custom Apps Script libraries (files/directories, Debug/Release type, Global/Project visibility, Documentation URLs).</li>
               <li>Autocomplete for constants, functions, and classes from active imported libraries with automatic top-of-file destructuring imports (<code>const { a, b } = LIBRARY</code>).</li>
+              <li>Reports library functions, constants, and classes used without an import as errors, with a quick fix to import them.</li>
               <li>Per-library auto-enable configuration; disabling the environment disables all managed Apps Script libraries.</li>
             </ul>
         """.trimIndent()

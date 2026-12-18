@@ -25,7 +25,7 @@
 
         <completion.contributor
             language="JavaScript"
-            order="last"
+            order="first"
             implementationClass="com.internal.appsscript.completion.AppsScriptLibraryCompletionContributor"/>
 
         <lang.importOptimizer
@@ -33,6 +33,15 @@
             id="AppsScript"
             order="first"
             implementationClass="com.internal.appsscript.completion.AppsScriptImportOptimizer"/>
+
+        <localInspection
+            language="JavaScript"
+            shortName="AppsScriptMissingLibraryImport"
+            displayName="Missing Apps Script library import"
+            groupName="Apps Script"
+            enabledByDefault="true"
+            level="ERROR"
+            implementationClass="com.internal.appsscript.inspection.AppsScriptMissingLibraryImportInspection"/>
 
         <postStartupActivity
             implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>

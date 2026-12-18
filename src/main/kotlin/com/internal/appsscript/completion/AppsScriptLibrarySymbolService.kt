@@ -90,6 +90,15 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
         return result
     }
 
+    /** Paths of all source files that belong to the currently active libraries. */
+    fun getActiveLibraryFilePaths(): Set<String> {
+        val envService = AppsScriptEnvironmentService.getInstance(project)
+        if (!envService.isEnvironmentEnabled()) return emptySet()
+        return AppsScriptSettingsState.getInstance().libraries
+            .filter { envService.isLibraryActive(it.name) }
+            .flatMapTo(HashSet()) { getOrComputeSymbols(it).filePaths }
+    }
+
     fun resolveLibrarySymbolDeclaration(
         libraryName: String,
         symbolName: String,

@@ -21,7 +21,7 @@ import com.intellij.util.Processor
 /**
  * Optimizes top-level Google Apps Script library destructuring imports
  * (e.g., `const { initStorage, response, getPayload } = MASTER`):
- * - Removes unused destructured bindings
+ * - Removes destructured bindings that no project file uses (Apps Script files share one global scope)
  * - Deletes the statement if all bindings are unused
  * - Merges duplicate destructuring statements for the same library
  * - Sorts remaining bindings alphabetically
@@ -156,7 +156,8 @@ class AppsScriptImportOptimizer : ImportOptimizer {
                     totalPropsInGroup++
                     val boundVars = PsiTreeUtil.findChildrenOfType(prop, JSVariable::class.java)
                     val isUsed = boundVars.isEmpty() || boundVars.any { variable ->
-                        isVariableUsedInFile(variable, prop, file)
+                        isVariableUsedInFile(variable, prop, file) ||
+                            AppsScriptGlobalUsageSearch.isUsedInOtherFiles(variable, file)
                     }
                     if (!isUsed) {
                         removedBindings++

@@ -15,23 +15,21 @@ import com.intellij.lang.javascript.JSTokenTypes
 import com.intellij.lang.javascript.JavascriptLanguage
 import com.intellij.lang.javascript.psi.JSDestructuringElement
 import com.intellij.lang.javascript.psi.JSDestructuringObject
-import com.intellij.lang.javascript.psi.JSExpressionStatement
 import com.intellij.lang.javascript.psi.JSFile
-import com.intellij.lang.javascript.psi.JSLiteralExpression
 import com.intellij.lang.javascript.psi.JSObjectLiteralExpression
 import com.intellij.lang.javascript.psi.JSProperty
 import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSVarStatement
 import com.intellij.lang.javascript.psi.JSVariable
-import com.intellij.openapi.editor.Document
 import com.intellij.patterns.PlatformPatterns
-import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiDocumentManager
-import com.intellij.psi.PsiElement
-import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.ProcessingContext
 
+/**
+ * Offers each library member exactly once: as an auto-import while it is not in scope, and as WebStorm's own item once
+ * it is. Must run before WebStorm's contributors to filter out their items for members that are not imported yet.
+ */
 class AppsScriptLibraryCompletionContributor : CompletionContributor() {
 
     init {
@@ -64,13 +62,31 @@ private class AppsScriptLibraryCompletionProvider : CompletionProvider<Completio
         val symbols = symbolService.getActiveLibrarySymbols(file.virtualFile?.path)
         if (symbols.isEmpty()) return
 
-        // Collect symbols already destructured from each library in this file to avoid duplicate suggestions
-        val importedByLibrary = collectExistingDestructuredImports(file)
+        val importedNames = collectImportedNames(file)
+        val libraryFilePaths = symbolService.getActiveLibraryFilePaths()
+        val missingSymbols = symbols.filter { symbol ->
+            result.prefixMatcher.prefixMatches(symbol.name) &&
+                symbol.name !in importedNames &&
+                !AppsScriptProjectGlobals.isProjectGlobal(symbol.name, project, libraryFilePaths)
+        }
+        if (missingSymbols.isEmpty()) return
 
-        for (symbol in symbols) {
-            if (symbol.name in importedByLibrary[symbol.libraryName].orEmpty()) {
-                continue
+        // WebStorm offers library members as plain globals, which would insert them without an import
+        val missingNames = missingSymbols.mapTo(HashSet()) { it.name }
+        val localNames = HashSet<String>()
+        result.runRemainingContributors(parameters) { completion ->
+            val name = completion.lookupElement.lookupString
+            if (name in missingNames) {
+                val isLocal = completion.lookupElement.psiElement?.containingFile?.originalFile == file
+                if (!isLocal) return@runRemainingContributors
+                localNames.add(name)
             }
+            result.passResult(completion)
+        }
+
+        for (symbol in missingSymbols) {
+            // A local variable or parameter shadows the library member
+            if (symbol.name in localNames) continue
 
             val icon = when (symbol.kind) {
                 AppsScriptSymbolKind.FUNCTION -> AllIcons.Nodes.Function
@@ -110,25 +126,17 @@ private class AppsScriptLibraryCompletionProvider : CompletionProvider<Completio
         return false
     }
 
-    private fun collectExistingDestructuredImports(file: JSFile): Map<String, Set<String>> {
-        val map = mutableMapOf<String, MutableSet<String>>()
+    /** Names bound by library imports of this file; `{ response: send }` binds only `send`. */
+    private fun collectImportedNames(file: JSFile): Set<String> {
+        val names = HashSet<String>()
         for (stmt in file.statements) {
             if (stmt !is JSVarStatement) continue
             for (decl in stmt.declarations) {
                 if (decl !is JSDestructuringElement) continue
-                val libName = (decl.initializer as? JSReferenceExpression)
-                    ?.takeIf { it.qualifier == null }
-                    ?.referenceName
-                    ?: continue
-                val targetObj = decl.target as? JSDestructuringObject ?: continue
-                val set = map.getOrPut(libName) { mutableSetOf() }
-                for (prop in targetObj.properties) {
-                    prop.name?.let { set.add(it) }
-                    (prop.destructuringElement as? JSVariable)?.name?.let { set.add(it) }
-                }
+                PsiTreeUtil.findChildrenOfType(decl.target, JSVariable::class.java).mapNotNullTo(names) { it.name }
             }
         }
-        return map
+        return names
     }
 }
 
@@ -157,175 +165,7 @@ private class AppsScriptDestructuringInsertHandler(
         psiDocManager.commitDocument(document)
 
         val jsFile = psiDocManager.getPsiFile(document) as? JSFile ?: return
-        insertOrMergeDestructuringImport(jsFile, document, symbol.libraryName, symbol.name)
+        AppsScriptLibraryImporter.insertOrMergeDestructuringImport(jsFile, document, symbol.libraryName, symbol.name)
         psiDocManager.commitDocument(document)
-    }
-
-    private fun insertOrMergeDestructuringImport(
-        file: JSFile,
-        document: Document,
-        libraryName: String,
-        symbolName: String
-    ) {
-        val existingObj = findDestructuringObjectForLibrary(file, libraryName)
-        if (existingObj != null) {
-            val alreadyImported = existingObj.properties.any { prop ->
-                prop.name == symbolName || (prop.destructuringElement as? JSVariable)?.name == symbolName
-            }
-            if (alreadyImported) return
-
-            mergeIntoExistingDestructuring(existingObj, document, symbolName)
-            return
-        }
-
-        val semicolon = if (fileUsesSemicolons(file)) ";" else ""
-        val importLine = "const { $symbolName } = $libraryName$semicolon"
-        val insertionPoint = findTopInsertionOffset(file, document)
-
-        val chars = document.charsSequence
-        val prefix = if (insertionPoint.offset > 0 && chars[insertionPoint.offset - 1] != '\n') "\n" else ""
-        val suffix = when {
-            insertionPoint.afterExistingDestructuring -> "\n"
-            insertionPoint.offset >= chars.length -> "\n"
-            chars[insertionPoint.offset] == '\n' -> "\n"
-            else -> "\n\n"
-        }
-
-        document.insertString(insertionPoint.offset, "$prefix$importLine$suffix")
-    }
-
-    private fun findDestructuringObjectForLibrary(
-        file: JSFile,
-        libraryName: String
-    ): JSDestructuringObject? {
-        for (stmt in file.statements) {
-            if (stmt !is JSVarStatement) continue
-            for (decl in stmt.declarations) {
-                if (decl !is JSDestructuringElement) continue
-                val initRef = decl.initializer as? JSReferenceExpression ?: continue
-                if (initRef.qualifier == null && initRef.referenceName == libraryName) {
-                    val obj = decl.target as? JSDestructuringObject
-                    if (obj != null) return obj
-                }
-            }
-        }
-        return null
-    }
-
-    private fun mergeIntoExistingDestructuring(
-        obj: JSDestructuringObject,
-        document: Document,
-        symbolName: String
-    ) {
-        val properties = obj.properties
-        val objRange = obj.textRange
-        val objText = obj.text
-
-        if (properties.isEmpty()) {
-            // Replace `{}` or `{ }` with `{ symbolName }`
-            document.replaceString(objRange.startOffset, objRange.endOffset, "{ $symbolName }")
-            return
-        }
-
-        val lastProp = properties.last()
-        val lastPropEnd = lastProp.textRange.endOffset
-        val isMultiLine = objText.contains('\n')
-
-        if (!isMultiLine) {
-            document.insertString(lastPropEnd, ", $symbolName")
-        } else {
-            val chars = document.charsSequence
-            val lineNum = document.getLineNumber(lastProp.textRange.startOffset)
-            val lineStart = document.getLineStartOffset(lineNum)
-            val lineText = chars.subSequence(lineStart, lastProp.textRange.startOffset).toString()
-            val indent = lineText.takeWhile { it == ' ' || it == '\t' }
-
-            val betweenLastAndBrace = chars.subSequence(lastPropEnd, objRange.endOffset - 1).toString()
-            val hasTrailingComma = betweenLastAndBrace.trimStart().startsWith(",")
-            if (hasTrailingComma) {
-                val commaIdx = betweenLastAndBrace.indexOf(',')
-                document.insertString(lastPropEnd + commaIdx + 1, "\n$indent$symbolName")
-            } else {
-                document.insertString(lastPropEnd, ",\n$indent$symbolName")
-            }
-        }
-    }
-
-    private data class InsertionPoint(
-        val offset: Int,
-        val afterExistingDestructuring: Boolean
-    )
-
-    private fun findTopInsertionOffset(file: JSFile, document: Document): InsertionPoint {
-        var lastLibraryImportEnd: Int? = null
-        var headerEndOffset = 0
-
-        var child: PsiElement? = file.firstChild
-        while (child != null) {
-            when {
-                child is PsiWhiteSpace -> {
-                    child = child.nextSibling
-                    continue
-                }
-                child is PsiComment -> {
-                    if (lastLibraryImportEnd == null) {
-                        headerEndOffset = endOfLineOffset(document, child.textRange.endOffset)
-                    }
-                    child = child.nextSibling
-                    continue
-                }
-                isUseStrictDirective(child) -> {
-                    if (lastLibraryImportEnd == null) {
-                        headerEndOffset = endOfLineOffset(document, child.textRange.endOffset)
-                    }
-                    child = child.nextSibling
-                    continue
-                }
-                isLibraryDestructuringStatement(child) -> {
-                    lastLibraryImportEnd = endOfLineOffset(document, child.textRange.endOffset)
-                    child = child.nextSibling
-                    continue
-                }
-                else -> break
-            }
-        }
-
-        return if (lastLibraryImportEnd != null) {
-            InsertionPoint(lastLibraryImportEnd, afterExistingDestructuring = true)
-        } else {
-            InsertionPoint(headerEndOffset, afterExistingDestructuring = false)
-        }
-    }
-
-    private fun endOfLineOffset(document: Document, offset: Int): Int {
-        val len = document.textLength
-        if (offset >= len) return len
-        val line = document.getLineNumber(offset)
-        val lineEnd = document.getLineEndOffset(line)
-        return if (lineEnd < len && document.charsSequence[lineEnd] == '\n') lineEnd + 1 else lineEnd
-    }
-
-    private fun isUseStrictDirective(element: PsiElement): Boolean {
-        if (element !is JSExpressionStatement) return false
-        val lit = element.expression as? JSLiteralExpression ?: return false
-        return lit.stringValue == "use strict"
-    }
-
-    private fun isLibraryDestructuringStatement(element: PsiElement): Boolean {
-        if (element !is JSVarStatement) return false
-        val decl = element.declarations.singleOrNull() as? JSDestructuringElement ?: return false
-        return decl.target is JSDestructuringObject && decl.initializer is JSReferenceExpression
-    }
-
-    private fun fileUsesSemicolons(file: JSFile): Boolean {
-        var withSemi = 0
-        var withoutSemi = 0
-        for (stmt in file.statements.take(15)) {
-            if (stmt is JSVarStatement || stmt is JSExpressionStatement) {
-                val trimmed = stmt.text.trimEnd()
-                if (trimmed.endsWith(";")) withSemi++ else withoutSemi++
-            }
-        }
-        return withSemi > withoutSemi
     }
 }
