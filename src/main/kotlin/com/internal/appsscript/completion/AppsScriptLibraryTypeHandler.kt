@@ -29,6 +29,10 @@ class AppsScriptLibraryTypeHandler : FrameworkIndexingHandler() {
         context: JSEvaluateContext,
         element: PsiElement
     ): Boolean {
+        (element as? JSVariable)?.let(AppsScriptJSDocStringEnums::templateConstantType)?.let { type ->
+            evaluator.addType(type)
+            return true
+        }
         val (propertyName, targetDeclaration) = resolveDestructuredLibraryMember(element) ?: return false
         return evaluator.addTypeFromResolveResult(propertyName, PsiElementResolveResult(targetDeclaration))
     }

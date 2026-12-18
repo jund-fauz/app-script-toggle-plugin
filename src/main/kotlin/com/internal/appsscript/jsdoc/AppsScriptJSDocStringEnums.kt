@@ -20,12 +20,15 @@ import com.intellij.lang.javascript.psi.JSReturnStatement
 import com.intellij.lang.javascript.psi.JSSpreadExpression
 import com.intellij.lang.javascript.psi.JSType
 import com.intellij.lang.javascript.psi.JSVariable
+import com.intellij.lang.javascript.psi.ecma6.JSStringTemplateExpression
 import com.intellij.lang.javascript.psi.ecmal4.JSClass
 import com.intellij.lang.javascript.psi.jsdoc.JSDocComment
 import com.intellij.lang.javascript.psi.stubs.JSImplicitElement
 import com.intellij.lang.javascript.psi.types.JSCompositeTypeFactory
+import com.intellij.lang.javascript.psi.types.JSContextualUnionType
 import com.intellij.lang.javascript.psi.types.JSStringLiteralTypeImpl
 import com.intellij.lang.javascript.psi.types.JSTypeImpl
+import com.intellij.lang.javascript.psi.types.JSTypeSourceFactory
 import com.intellij.lang.javascript.psi.types.JSUnionType
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
@@ -50,6 +53,7 @@ object AppsScriptJSDocStringEnums {
 
     private val IDENTIFIER = Regex("[A-Za-z_$][\\w$]*")
     private const val MAX_TYPEDEF_DEPTH = 5
+    private const val MAX_CONSTANT_DEPTH = 5
 
     /** What a value is assigned to, and the literal union it must fit. */
     class Target(val kind: TargetKind, val declaredType: JSType)
@@ -123,8 +127,40 @@ object AppsScriptJSDocStringEnums {
     }
 
     /** The index does not hold the text of string initializers, so this parses the file of the constant if needed. */
-    private fun stringValue(variable: JSVariable): String? =
-        (variable.initializer as? JSLiteralExpression)?.takeIf { it.isQuotedLiteral }?.stringValue
+    private fun stringValue(variable: JSVariable, depth: Int = 0): String? {
+        // `const { MergeAll } = LIBRARY`
+        val declaration = AppsScriptLibraryTypeHandler.resolveDestructuredLibraryMember(variable)?.second as? JSVariable
+        return stringValue((declaration ?: variable).initializer, depth)
+    }
+
+    private fun stringValue(expression: JSExpression?, depth: Int): String? = when {
+        depth > MAX_CONSTANT_DEPTH -> null
+        expression is JSStringTemplateExpression -> templateValue(expression, depth)
+        expression is JSLiteralExpression -> expression.takeIf { it.isQuotedLiteral }?.stringValue
+        // a DOM type of the same name, such as `Range`, makes the reference ambiguous
+        expression is JSReferenceExpression -> expression.multiResolve(false).firstNotNullOfOrNull { result ->
+            (result.element as? JSVariable)?.let { stringValue(it, depth + 1) }
+        }
+        else -> null
+    }
+
+    /** The value of a template made of string constants, such as `${Range}&${Sheet}`. */
+    private fun templateValue(template: JSStringTemplateExpression, depth: Int): String? {
+        val texts = template.stringRangesWithEmpty.map { it.substring(template.text) }
+        val values = template.arguments.map { stringValue(it, depth + 1) ?: return null }
+        if (texts.size != values.size + 1 || texts.any { '\\' in it }) return null
+        return texts.zip(values + "").joinToString("") { (text, value) -> text + value }
+    }
+
+    /** The literal type of a constant whose value is a template, which WebStorm only knows as `string`. */
+    fun templateConstantType(variable: JSVariable): JSType? {
+        val template = variable.initializer as? JSStringTemplateExpression ?: return null
+        // local variables may be reassigned
+        if (!variable.isConst && PsiTreeUtil.getParentOfType(variable, JSFunction::class.java) != null) return null
+        if (!isEnabled(variable)) return null
+        val value = stringValue(template, 0) ?: return null
+        return JSStringLiteralTypeImpl(value, false, JSTypeSourceFactory.createTypeSource(variable, false))
+    }
 
     /** Expands `@typedef {A|B} Name`, so that values of type `Name` get the literal union too. */
     private fun expandTypedef(type: JSTypeImpl, depth: Int, fromTypedef: Boolean): JSType? {
@@ -205,7 +241,10 @@ object AppsScriptJSDocStringEnums {
         property.jsType?.takeIf { enumify(it) !== it }?.let { return Target(TargetKind.INITIALIZER, it) }
         val expected = (value as? JSExpression)
             ?.let { JSDialectSpecificHandlersFactory.findExpectedType(it, JSExpectedTypeKind.EXPECTED) }
-        return expected?.let { Target(TargetKind.PROPERTY, it) }
+            ?: return null
+        // the expected type of an optional key is a special union that is not a JSUnionType
+        val union = (expected as? JSContextualUnionType)?.let { JSCompositeTypeFactory.createUnionType(it.source, it.types) }
+        return Target(TargetKind.PROPERTY, union ?: expected)
     }
 
     private fun argumentTarget(argument: PsiElement): Target? {

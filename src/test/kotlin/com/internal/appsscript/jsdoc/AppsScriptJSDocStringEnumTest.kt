@@ -25,7 +25,8 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
              */
             function flip(side) { return side === 'Left' ? 'Right' : 'Left' }
 
-            var PasteNormal = 'PASTE_NORMAL', PasteFormat = 'PASTE_FORMAT', Raw = 'RAW'
+            var PasteNormal = 'PASTE_NORMAL', PasteFormat = 'PASTE_FORMAT', Raw = 'RAW',
+              Sheet = 'SHEET', Range = 'RANGE', RangeAndSheet = `${'$'}{Range}&${'$'}{Sheet}`
             /** @param {PasteNormal|PasteFormat} type */
             function paste(type) { return type }
             """.trimIndent()
@@ -183,6 +184,24 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
         paste(PasteNormal)
         paste(MASTER.PasteFormat)
         paste(<warning descr="Argument type 'RAW' is not assignable to parameter type 'PASTE_NORMAL' | 'PASTE_FORMAT'">Raw</warning>)
+        """
+    )
+
+    fun testConstantsMadeOfOtherConstants() = check(
+        """
+        const { RangeAndSheet } = MASTER
+        const Daily = 'DAILY', DailyHelper = `${'$'}{Daily}_HELPER`, Unknown = `${'$'}{Daily}_${'$'}{new Date()}`
+        /** @param {{key?: Sheet|Range|RangeAndSheet}} options */
+        function values(options) { return options }
+        /** @param {Daily|DailyHelper} type */
+        function open(type) { return type }
+
+        values({key: RangeAndSheet})
+        values({key: MASTER.RangeAndSheet})
+        values({key: 'RANGE&SHEET'})
+        values({key: ${notAllowed("Property", "RANGE&", "type", "'SHEET' | 'RANGE' | 'RANGE&SHEET'")}})
+        open(DailyHelper)
+        open(${notAllowed("Argument", "HELPER", "parameter type", "'DAILY' | 'DAILY_HELPER'")})
         """
     )
 
