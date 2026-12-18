@@ -52,11 +52,15 @@ import com.internal.appsscript.service.AppsScriptEnvironmentService
 object AppsScriptJSDocStringEnums {
 
     private val IDENTIFIER = Regex("[A-Za-z_$][\\w$]*")
+    private val TYPE_PARAMETER = Regex("[A-Z]\\d?")
     private const val MAX_TYPEDEF_DEPTH = 5
     private const val MAX_CONSTANT_DEPTH = 5
 
-    /** What a value is assigned to, and the literal union it must fit. */
-    class Target(val kind: TargetKind, val declaredType: JSType)
+    /**
+     * What a value is assigned to, and the literal union it must fit. [fromJSDoc] marks types known to come from JSDoc
+     * although WebStorm does not keep that in the type.
+     */
+    class Target(val kind: TargetKind, val declaredType: JSType, val fromJSDoc: Boolean = false)
 
     enum class TargetKind(val valueLabel: String, val targetLabel: String) {
         ARGUMENT("Argument type", "parameter type"),
@@ -91,9 +95,12 @@ object AppsScriptJSDocStringEnums {
     /** True if [type] is a bare name that resolves to no type or value. */
     private fun isEnumMemberName(type: JSType, fromTypedef: Boolean): Boolean {
         if (type !is JSTypeImpl || !fromTypedef && !isFromJSDoc(type)) return false
-        if (!IDENTIFIER.matches(type.typeText)) return false
+        if (!IDENTIFIER.matches(type.typeText) || isTypeParameterName(type.typeText)) return false
         return type.resolveType().declarations.isEmpty()
     }
+
+    /** Names such as `T` are type parameters, which do not resolve if their `@template` is missing or out of scope. */
+    fun isTypeParameterName(name: String): Boolean = TYPE_PARAMETER.matches(name)
 
     /** Cheap filter run before resolving names: the type hook sees every type WebStorm evaluates. */
     private fun isFromJSDoc(type: JSType): Boolean = type.sourceElement is JSDocComment
@@ -194,7 +201,7 @@ object AppsScriptJSDocStringEnums {
      */
     fun findTarget(expression: JSExpression): Pair<Target, JSType>? {
         val target = findDeclaredTarget(expression) ?: return null
-        val enumified = enumify(target.declaredType)
+        val enumified = enumify(target.declaredType, if (target.fromJSDoc) 1 else 0)
         if (enumified === target.declaredType) return null
         return target to enumified
     }
@@ -244,7 +251,9 @@ object AppsScriptJSDocStringEnums {
             ?: return null
         // the expected type of an optional key is a special union that is not a JSUnionType
         val union = (expected as? JSContextualUnionType)?.let { JSCompositeTypeFactory.createUnionType(it.source, it.types) }
-        return Target(TargetKind.PROPERTY, union ?: expected)
+        // named types in JavaScript files are only written in JSDoc
+        val file = expected.sourceElement?.containingFile
+        return Target(TargetKind.PROPERTY, union ?: expected, fromJSDoc = file != null && !DialectDetector.isTypeScript(file))
     }
 
     private fun argumentTarget(argument: PsiElement): Target? {

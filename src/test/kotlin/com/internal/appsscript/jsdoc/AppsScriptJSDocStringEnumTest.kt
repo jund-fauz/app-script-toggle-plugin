@@ -205,6 +205,28 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
         """
     )
 
+    fun testTypedefOfObjectKeyIsReportedOnTheValue() = check(
+        """
+        const PasteNormal = 'PASTE_NORMAL', PasteFormula = 'PASTE_FORMULA', Sheet = 'SHEET'
+        /** @typedef {PasteNormal|PasteFormula} PasteType */
+        class Request {
+          /** @param {{pasteType?: PasteType, sourceSheet?: string}} options */
+          copyPaste(options = {}) { return options }
+        }
+        new Request().copyPaste({sourceSheet: '18', pasteType: PasteFormula})
+        new Request().copyPaste({sourceSheet: '18', pasteType: <warning descr="Property type 'SHEET' is not assignable to type 'PASTE_NORMAL' | 'PASTE_FORMULA'">Sheet</warning>})
+        """
+    )
+
+    fun testTypeParametersAreNotEnumMembers() {
+        val type = { text: String ->
+            myFixture.configureByText("Kode.js", "/** @param {$text} value */\nfunction wrap(value) {}\nwrap('a')")
+            myFixture.doHighlighting().mapNotNull { it.inspectionToolId }
+        }
+        assertFalse("AppsScriptJSDocStringEnum" in type("T|T[]|null"))
+        assertTrue("AppsScriptJSDocStringEnum" in type("On|Off|null"))
+    }
+
     fun testConstantsOfFilesThatAreNotOpen() {
         myFixture.addFileToProject("Constants.js", "var Ascending = 'ASC',\n  Descending = 'DESC'")
         check(
