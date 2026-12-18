@@ -37,7 +37,8 @@ class AppsScriptJSDocStringEnumSuppressor : InspectionSuppressor {
 
     private fun isUnionMemberName(text: String, reference: PsiReference): Boolean {
         val range = reference.rangeInElement
-        if (!IDENTIFIER.matches(range.substring(text))) return false
+        val name = range.substring(text)
+        if (!IDENTIFIER.matches(name) || AppsScriptJSDocStringEnums.isTypeParameterName(name)) return false
         val before = text.substring(0, range.startOffset).trimEnd().lastOrNull()
         val after = text.substring(range.endOffset).trimStart().firstOrNull()
         return before == '|' || after == '|'
