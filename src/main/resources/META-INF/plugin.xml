@@ -78,6 +78,12 @@
             language="JavaScript"
             implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestSuppressor"/>
 
+        <codeInsight.daemonBoundCodeVisionProvider
+            implementation="com.internal.appsscript.codevision.AppsScriptSpreadsheetCodeVisionProvider"/>
+
+        <config.codeVisionGroupSettingProvider
+            implementation="com.internal.appsscript.codevision.AppsScriptSpreadsheetCodeVisionProvider$SettingProvider"/>
+
         <postStartupActivity
             implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>
     </extensions>
