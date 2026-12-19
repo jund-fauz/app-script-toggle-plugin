@@ -2,7 +2,10 @@ package com.jundfauz.appscriptenvironment.generics
 
 import com.intellij.lang.javascript.DialectDetector
 import com.intellij.lang.javascript.documentation.JSDocumentationUtils
+import com.intellij.lang.javascript.psi.JSArgumentList
 import com.intellij.lang.javascript.psi.JSCallExpression
+import com.intellij.lang.javascript.psi.JSParameter
+import com.intellij.lang.javascript.psi.types.JSUnionType
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSFunctionExpression
@@ -37,6 +40,10 @@ import com.jundfauz.appscriptenvironment.service.AppsScriptEnvironmentService
  * around the call, here the `U` that `map` is still looking for. `U` then ends up as its own value and is never defined.
  * When that happens the return type is worked out again from the declared signature: a parameter returned by a callback
  * is the type that callback returns, and any other parameter is its constraint (`T`, the element type, for `find`).
+
+ *
+ * It also defines the `T` WebStorm leaves in the parameters of a callback given to a method of a union, such as `num` in
+ * `search().forEach(num => ...)` where `search` returns `[number, number] | [number, number][]`.
  */
 object AppsScriptGenericTypes {
 
@@ -44,8 +51,10 @@ object AppsScriptGenericTypes {
 
     /** Returns [type] with the generic parameters left open by the call being evaluated defined, or [type] itself. */
     fun defineOpenGenerics(type: JSType, context: JSEvaluateContext): JSType {
-        // the types of functions declare generic parameters of their own, so only results of calls are of interest
+        // the types of functions declare generic parameters of their own, so only results of calls and parameters of
+        // callbacks are of interest
         if (type is JSFunctionType) return type
+        (context.source as? JSParameter)?.let { return defineCallbackParameter(type, it) ?: type }
         val callee = context.processedExpression ?: return type
         val call = callee.parent as? JSCallExpression ?: return type
         if (call is JSNewExpression || call.methodExpression != callee) return type
@@ -53,6 +62,58 @@ object AppsScriptGenericTypes {
         if (DialectDetector.isTypeScript(callee)) return type
         if (!AppsScriptEnvironmentService.getInstance(callee.project).isEnvironmentEnabled()) return type
         return recursionGuard.doPreventingRecursion(call, true) { evaluateReturnType(type, callee, call) } ?: type
+    }
+
+    /**
+     * The type of a parameter of a callback, such as `num` in `pairs.forEach(num => ...)`, when WebStorm leaves it as
+     * the open `T` of the method. That happens when the receiver is a union such as `[number, number] | [number, number][]`:
+     * WebStorm does not apply the type arguments of each member, so the type is worked out again for each member of the
+     * union from its own signature of the method, and the results are joined.
+     */
+    private fun defineCallbackParameter(type: JSType, parameter: JSParameter): JSType? {
+        if (openGenerics(type, parameter).isEmpty()) return null
+        val function = parameter.parent?.parent as? JSFunctionExpression ?: return null
+        val parameterIndex = function.parameterVariables.indexOf(parameter).takeIf { it >= 0 } ?: return null
+        if (parameter.isRest) return null
+        var argument: PsiElement = function
+        while (argument.parent is JSParenthesizedExpression) argument = argument.parent
+        val call = (argument.parent as? JSArgumentList)?.parent as? JSCallExpression ?: return null
+        if (call is JSNewExpression) return null
+        val argumentIndex = call.arguments.indexOf(argument).takeIf { it >= 0 } ?: return null
+        if (call.arguments.take(argumentIndex).any { it is JSSpreadExpression }) return null
+        val callee = call.methodExpression as? JSReferenceExpression ?: return null
+        val name = callee.referenceName ?: return null
+        val qualifier = callee.qualifier ?: return null
+        if (DialectDetector.isTypeScript(callee)) return null
+        if (!AppsScriptEnvironmentService.getInstance(callee.project).isEnvironmentEnabled()) return null
+        return recursionGuard.doPreventingRecursion(parameter, true) {
+            val receiver = JSResolveUtil.getExpressionJSType(qualifier) ?: return@doPreventingRecursion null
+            val members = (receiver as? JSUnionType)?.types ?: listOf(receiver)
+            val types = members.map { member ->
+                callbackParameterType(member, name, argumentIndex, parameterIndex, callee)
+                    ?.takeIf { openGenerics(it, parameter).isEmpty() }
+                    ?: return@doPreventingRecursion null
+            }.distinctBy { it.getTypeText(JSType.TypeTextFormat.CODE) }
+            if (types.size == 1) types.single() else JSCompositeTypeFactory.createUnionType(types.first().source, types)
+        }
+    }
+
+    /** The type of parameter [parameterIndex] of the callback given as argument [argumentIndex] to [name] of [receiver]. */
+    private fun callbackParameterType(
+        receiver: JSType,
+        name: String,
+        argumentIndex: Int,
+        parameterIndex: Int,
+        place: PsiElement,
+    ): JSType? {
+        val methodType = receiver.asRecordType().findPropertySignature(name)?.jsType ?: return null
+        val types = JSTypeUtils.getFunctionType(methodType, false, place).toList().filterIsInstance<JSFunctionType>()
+            .mapNotNull { signature ->
+                val callback = signature.parameters.getOrNull(argumentIndex)?.simpleType as? JSFunctionType
+                callback?.parameters?.getOrNull(parameterIndex)?.simpleType
+            }
+            .distinctBy { it.getTypeText(JSType.TypeTextFormat.CODE) }
+        return types.singleOrNull()
     }
 
     private fun evaluateReturnType(type: JSType, callee: JSReferenceExpression, call: JSCallExpression): JSType? {
