@@ -16,8 +16,8 @@ import com.intellij.psi.PsiFile
 import com.internal.appsscript.service.AppsScriptEnvironmentService
 
 /**
- * Shows `Spreadsheet: <name>` and below it `Sheet: <names>` above functions that call `createRequest`. These are inlays
- * rather than code vision because code vision puts everything above a function on one line.
+ * Shows `Spreadsheet: <name>`, below it `Sheet: <names>` and then one line per option or range, such as
+ * `Except: <names>`, above functions that call `createRequest`. These are inlays rather than code vision because code vision puts everything above a function on one line.
  */
 class AppsScriptSpreadsheetHintsProvider : InlayHintsProvider {
 
@@ -40,6 +40,12 @@ class AppsScriptSpreadsheetHintsProvider : InlayHintsProvider {
                 val sheets = targets.flatMapTo(linkedSetOf()) { it.sheets }
                 addLine(sink, offset, SPREADSHEET_PRIORITY, "Spreadsheet: ", spreadsheets, ", ", tooltip)
                 addLine(sink, offset, SHEET_PRIORITY, "Sheet: ", sheets, " | ", tooltip)
+                val labels = targets.flatMapTo(linkedSetOf()) { it.details.keys }
+                    .sortedBy { DETAIL_ORDER.indexOf(it).takeIf { index -> index >= 0 } ?: DETAIL_ORDER.size }
+                labels.forEachIndexed { index, label ->
+                    val values = targets.flatMapTo(linkedSetOf()) { it.details[label].orEmpty() }
+                    addLine(sink, offset, SHEET_PRIORITY + 1 + index, "$label: ", values, " | ", tooltip)
+                }
             }
         }
 
@@ -82,6 +88,7 @@ class AppsScriptSpreadsheetHintsProvider : InlayHintsProvider {
         // lower priorities are shown higher up
         private const val SPREADSHEET_PRIORITY = 0
         private const val SHEET_PRIORITY = 1
+        private val DETAIL_ORDER = listOf("Except", "Range")
         private val FORMAT =
             HintFormat.default.withColorKind(HintColorKind.TextWithoutBackground).withFontSize(HintFontSize.ABitSmallerThanInEditor)
     }

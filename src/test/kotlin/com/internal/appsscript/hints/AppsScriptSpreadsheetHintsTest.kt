@@ -159,9 +159,10 @@ class AppsScriptSpreadsheetHintsTest : BasePlatformTestCase() {
         """
     )
 
-    private fun checkSheet(arguments: String, expected: String?, before: String = "") = check(
+    private fun checkSheet(arguments: String, expected: String?, before: String = "", except: String? = null) = check(
         "$before\nfunction run() {\n  MASTER.createRequest('A', $arguments)\n}",
-        *listOfNotNull("Spreadsheet: A", expected?.let { "Sheet: $it" }).map { "function run() { -> $it" }.toTypedArray()
+        *listOfNotNull("Spreadsheet: A", expected?.let { "Sheet: $it" }, except?.let { "Except: $it" })
+            .map { "function run() { -> $it" }.toTypedArray()
     )
 
     fun testSheetNames() {
@@ -184,14 +185,30 @@ class AppsScriptSpreadsheetHintsTest : BasePlatformTestCase() {
     }
 
     fun testExcept() {
-        checkSheet("MASTER.Monthly, { except: 'JAN, DES' }", "FEB, MAR, APR, MEI, JUN, JUL, AGS, SEP, OKT, NOV")
-        checkSheet("MASTER.Daily, { except: ['5', 6] }", "1-4, 7-31")
-        checkSheet("MASTER.All, { except: MASTER.initArray(['X', 'Y']) }", "ALL except X, Y")
-        checkSheet("MASTER.Cabang, options", "JKT, SBY", "const options = { except: 'SMG' }")
-        checkSheet("MASTER.Cabang, { except: today.shortMonth }", "JKT, SMG, SBY except {today.shortMonth}")
-        checkSheet("['X'], { except: 'X' }", "(none)")
-        checkSheet("['X'], { except: 'Y' }", "X")
+        checkSheet("MASTER.Monthly, { except: 'JAN, DES' }", "FEB, MAR, APR, MEI, JUN, JUL, AGS, SEP, OKT, NOV", except = "JAN, DES")
+        checkSheet("MASTER.Daily, { except: ['5', 6] }", "1-4, 7-31", except = "5, 6")
+        checkSheet("MASTER.All, { except: MASTER.initArray(['X', 'Y']) }", "ALL", except = "X, Y")
+        checkSheet("MASTER.Cabang, options", "JKT, SBY", "const options = { except: 'SMG' }", "SMG")
+        checkSheet("MASTER.Cabang, { except: today.shortMonth }", "JKT, SMG, SBY", except = "{today.shortMonth}")
+        checkSheet("['X'], { except: 'X' }", "(none)", except = "X")
+        checkSheet("['X'], { except: 'Y' }", "X", except = "Y")
     }
+
+    fun testRangesAndOptionsOfChainedMethods() = check(
+        """
+        function run() {
+          const request = MASTER.createRequest('A', 'FEB', {except: 'JAN'})
+          request
+              .copyPaste('A4:L5000', {pasteType: PasteNormal, sourceSheet: 'JAN'})
+              .clear(`B2:C${'$'}{last}`, {contentsOnly: true})
+          other.copyPaste('Z1:Z2', {pasteType: Ignored})
+        }
+        """,
+        *listOf(
+            "Spreadsheet: A", "Sheet: FEB", "Except: JAN", "Range: A4:L5000 | B2:C{last}",
+            "PasteType: PasteNormal", "SourceSheet: JAN", "ContentsOnly: true"
+        ).map { "function run() { -> $it" }.toTypedArray()
+    )
 
     fun testLongTextIsNotCut() = checkSheet("'${"LONG NAME ".repeat(12)}END'", "LONG NAME ".repeat(12) + "END")
 
