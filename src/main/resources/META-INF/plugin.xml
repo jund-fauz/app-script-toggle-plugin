@@ -21,7 +21,8 @@
 
         <notificationGroup
             id="Apps Script Environment"
-            displayType="BALLOON"/>
+            displayType="BALLOON"
+            isLogByDefault="false"/>
 
         <completion.contributor
             language="JavaScript"
