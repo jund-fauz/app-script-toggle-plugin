@@ -28,6 +28,24 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
             interface Array<T> { lazyFlat(): Array<T> }
             """.trimIndent()
         )
+        myFixture.addFileToProject(
+            "sheets.d.ts",
+            """
+            declare namespace GoogleAppsScript {
+              namespace Sheets {
+                namespace Schema {
+                  interface DeleteProtectedRangeRequest { protectedRangeId?: number | undefined }
+                  interface ProtectedRange { description?: string | undefined; protectedRangeId?: number | undefined }
+                  interface Sheet { protectedRanges?: Sheets.Schema.ProtectedRange[] | undefined }
+                  interface Spreadsheet { sheets?: Sheets.Schema.Sheet[] | undefined }
+                  interface Request {
+                    deleteProtectedRange?: Sheets.Schema.DeleteProtectedRangeRequest | undefined
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
         val source = myFixture.addFileToProject(
             "lib/master.js",
             """
@@ -57,6 +75,16 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
                 const inner = array => array.flat()
                 return this
               }
+              /**
+               * @param {GoogleAppsScript.Sheets.Schema.Request} array
+               * @return {Manipulation}
+               */
+              addSheetRequests(...array) {
+                array = array.lazyFlat()
+                return this
+              }
+              /** @return {GoogleAppsScript.Sheets.Schema.Spreadsheet} */
+              get() { return {} }
               /** @param {Object} items */
               obj(...items) { return items.flat() }
               /** @param {object} items */
@@ -106,8 +134,9 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
 
         val builtIn = InspectionToolRegistrar.getInstance().createTools()
             .filterIsInstance<LocalInspectionToolWrapper>()
-            .single { it.shortName == "JSCheckFunctionSignatures" }
-        myFixture.enableInspections(builtIn.tool)
+            .filter { it.shortName in setOf("JSCheckFunctionSignatures", "JSValidateTypes") }
+        assertEquals(2, builtIn.size)
+        myFixture.enableInspections(*builtIn.map { it.tool }.toTypedArray())
         myFixture.enableInspections(AppsScriptFlattenedRestInspection::class.java)
     }
 
@@ -132,6 +161,7 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
             /** @type {MLArray<number>} */
             const mlProts = prots
             const request = createRequest()
+            const sheetProts = request.get().sheets.flatMap(sheet => sheet.protectedRanges.filter(prot => prot?.description))
             request.$call
             """.trimIndent()
         )
@@ -141,6 +171,8 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
         configure(call)
         return myFixture.doHighlighting()
             .filter { it.description != null && ("not assignable" in it.description || "Unknown key" in it.description) }
+            // the fixture's own `const mlProts = prots`
+            .filterNot { it.description.startsWith("Initializer type number[]") }
             .onEach { assertEquals(it.description, HighlightSeverity.ERROR, it.severity) }
             .map { it.description }
     }
@@ -173,6 +205,13 @@ class AppsScriptFlattenedRestTest : BasePlatformTestCase() {
         assertAccepted("mixed('a', ['b'], prots.map(prot => ({ addRange: {} })))")
         assertAccepted("unresolved({ a: 1 }, prots.map(prot => ({ a: 1 })))")
         assertAccepted("generic(prots, prots.map(prot => ({ other: 1 })))")
+    }
+
+    fun testAcceptsItemsOfNamespacedTypes() {
+        assertAccepted(
+            "addSheetRequests(sheetProts.map(prot => ({ deleteProtectedRange: { protectedRangeId: prot.protectedRangeId } })))"
+        )
+        assertAccepted("addSheetRequests({ deleteProtectedRange: { protectedRangeId: 1 } })")
     }
 
     fun testReportsWrongItems() {
