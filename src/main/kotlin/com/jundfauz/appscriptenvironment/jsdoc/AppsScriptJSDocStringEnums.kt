@@ -12,6 +12,7 @@ import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSLiteralExpression
 import com.intellij.lang.javascript.psi.JSNewExpression
+import com.intellij.lang.javascript.psi.JSObjectLiteralExpression
 import com.intellij.lang.javascript.psi.JSParameter
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
 import com.intellij.lang.javascript.psi.JSProperty
@@ -254,6 +255,39 @@ object AppsScriptJSDocStringEnums {
         // named types in JavaScript files are only written in JSDoc
         val file = expected.sourceElement?.containingFile
         return Target(TargetKind.PROPERTY, union ?: expected, fromJSDoc = file != null && !DialectDetector.isTypeScript(file))
+    }
+
+    /**
+     * The type expected for the value of a key that has no enum, such as `sourceSheet` in
+     * `copyPaste('A4', {pasteType: PasteFormula, sourceSheet: 'JAN'})`, when an object around it is assigned to a
+     * type with an enum. WebStorm's check of that object is turned off by [AppsScriptJSDocStringEnumSuppressor], so
+     * such keys are checked by [AppsScriptJSDocStringEnumInspection] too. Null anywhere else.
+     */
+    fun findPlainPropertyType(value: JSExpression): JSType? {
+        val property = value.parent as? JSProperty ?: return null
+        if (property.value != value || !isSimpleValue(value) || findTarget(value) != null) return null
+        if (!isInsideEnumTarget(property)) return null
+        val expected = JSDialectSpecificHandlersFactory.findExpectedType(value, JSExpectedTypeKind.EXPECTED) ?: return null
+        return (expected as? JSContextualUnionType)?.let { JSCompositeTypeFactory.createUnionType(it.source, it.types) }
+            ?: expected
+    }
+
+    /**
+     * Values whose type does not depend on where they are written. Arrays, objects, and functions are left out: their
+     * type is inferred from the expected type, such as a tuple, which the type of the value alone does not show.
+     */
+    private fun isSimpleValue(value: JSExpression): Boolean = when (value) {
+        is JSLiteralExpression, is JSStringTemplateExpression, is JSReferenceExpression, is JSNewExpression -> true
+        else -> false
+    }
+
+    private fun isInsideEnumTarget(property: JSProperty): Boolean {
+        var current = property
+        while (true) {
+            val literal = current.parent as? JSObjectLiteralExpression ?: return false
+            if (findTarget(literal) != null) return true
+            current = literal.parent as? JSProperty ?: return false
+        }
     }
 
     private fun argumentTarget(argument: PsiElement): Target? {

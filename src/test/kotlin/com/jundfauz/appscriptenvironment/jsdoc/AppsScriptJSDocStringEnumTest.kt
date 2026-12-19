@@ -218,6 +218,23 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
         """
     )
 
+    fun testOtherKeysNextToAnEnumKeyAreStillChecked() = check(
+        """
+        const PasteNormal = 'PASTE_NORMAL', PasteFormula = 'PASTE_FORMULA', Sheet = 'SHEET'
+        /** @typedef {PasteNormal|PasteFormula} PasteType */
+        class Request {
+          /** @param {{pasteType?: PasteType, sourceSheet?: string, targets?: string[], deep?: {sheet?: string}}} options */
+          copyPaste(options = {}) { return options }
+        }
+        const count = 5
+        new Request().copyPaste({pasteType: PasteFormula, sourceSheet: 'JAN', targets: ['A', 'B'], deep: {sheet: Sheet}})
+        new Request().copyPaste({pasteType: PasteFormula, sourceSheet: <error descr="Property type number is not assignable to type string">5</error>})
+        new Request().copyPaste({sourceSheet: <error descr="Property type number is not assignable to type string">count</error>})
+        new Request().copyPaste({pasteType: <error descr="Property type 'SHEET' is not assignable to type 'PASTE_NORMAL' | 'PASTE_FORMULA'">Sheet</error>, sourceSheet: <error descr="Property type boolean is not assignable to type string">true</error>})
+        new Request().copyPaste({deep: {sheet: <error descr="Property type number is not assignable to type string">1</error>}})
+        """
+    )
+
     fun testTypeParametersAreNotEnumMembers() {
         val type = { text: String ->
             myFixture.configureByText("Kode.js", "/** @param {$text} value */\nfunction wrap(value) {}\nwrap('a')")
