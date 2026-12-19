@@ -359,6 +359,33 @@ class AppsScriptEnvironmentService(private val project: Project) {
         refreshStatusBar()
     }
 
+    /**
+     * Adds the plugin's declaration of the library name (see [AppsScriptLibraryDeclarations]) to managed libraries
+     * created before the plugin wrote one, or whose declaration was deleted.
+     */
+    fun syncLibraryDeclarations() {
+        if (project.isDisposed) return
+        // Written before taking the read lock: finding a new file refreshes the VFS, which may not run under it.
+        val urls = settings.libraries.mapNotNull { config ->
+            AppsScriptLibraryDeclarations.ensureDeclarationUrl(config.name)?.let { config to it }
+        }
+        val outdated = ReadAction.compute<List<AppsScriptLibraryConfig>, RuntimeException> {
+            if (project.isDisposed) return@compute emptyList()
+            urls.filter { (config, url) ->
+                val model = libraryManager.getLibraryByName(config.name)
+                model != null && url !in model.sourceFileUrls
+            }.map { it.first }
+        }
+        if (outdated.isEmpty()) return
+        runWriteOnEdt {
+            if (project.isDisposed) return@runWriteOnEdt
+            for (config in outdated) {
+                syncLibraryModelInternal(config, previousName = null)
+            }
+            commitLibraryChanges()
+        }
+    }
+
     fun getUnmanagedExistingJsLibraries(): List<ScriptingLibraryModel> {
         val baseName = settings.baseTypesLibraryName
         val managedNames = settings.libraries.map { it.name }.toSet()
@@ -375,6 +402,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
         val vfs = VirtualFileManager.getInstance()
 
         for (url in model.sourceFileUrls) {
+            if (AppsScriptLibraryDeclarations.isDeclarationUrl(url)) continue
             val isDir = isDirectoryUrl(vfs, url)
             entries.add(LibraryFileEntry(url = url, type = LibraryFileType.DEBUG, isDirectory = isDir))
         }
@@ -415,7 +443,8 @@ class AppsScriptEnvironmentService(private val project: Project) {
     ) {
         val lookupName = previousName ?: config.name
         val existing = libraryManager.getLibraryByName(lookupName)
-        val sourceUrls = config.sourceFileUrls()
+        val sourceUrls = config.sourceFileUrls() +
+            listOfNotNull(AppsScriptLibraryDeclarations.ensureDeclarationUrl(config.name))
         val compactUrls = config.compactFileUrls()
         val docUrls = config.docUrls.toTypedArray()
         val level = config.visibility.toLibraryLevel()
