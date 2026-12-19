@@ -193,6 +193,21 @@ class AppsScriptSpreadsheetHintsTest : BasePlatformTestCase() {
         checkSheet("['X'], { except: 'Y' }", "X")
     }
 
+    fun testExceptOnDestructuredMonthly() = check(
+        """
+        const { createRequest, Monthly } = MASTER
+        function edit() {
+          const request = createRequest(
+              `MASTER BUYBACK`,
+              Monthly,
+            {except: 'NOV, DES'}
+          )
+        }
+        """,
+        "function edit() { -> Spreadsheet: MASTER BUYBACK",
+        "function edit() { -> Sheet: JAN, FEB, MAR, APR, MEI, JUN, JUL, AGS, SEP, OKT"
+    )
+
     fun testLongTextIsNotCut() = checkSheet("'${"LONG NAME ".repeat(12)}END'", "LONG NAME ".repeat(12) + "END")
 
     fun testReassignedSheetKeepsItsSource() = check(
