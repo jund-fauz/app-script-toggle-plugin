@@ -8,6 +8,7 @@ class AppsScriptStartupActivity : ProjectActivity {
         if (project.isDisposed) return
         val envService = AppsScriptEnvironmentService.getInstance(project)
         envService.syncLibraryDeclarations()
+        envService.syncEcmaScriptLibrary()
         envService.refreshStatusSnapshotNow()
         envService.syncIndentForCurrentState()
     }

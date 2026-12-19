@@ -7,8 +7,8 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.19.0"
 }
 
-group = "com.internal.appsscript"
-version = "1.10.0"
+group = "com.jundfauz"
+version = "2.0.0"
 
 repositories {
     mavenCentral()
@@ -43,14 +43,15 @@ kotlin {
 
 intellijPlatform {
     pluginConfiguration {
-        id = "com.internal.appsscript.env"
+        id = "com.jundfauz.appscript-environment"
         name = "Apps Script Environment"
         version = project.version.toString()
         description = """
             Toggle Google Apps Script JavaScript library environments per project in WebStorm.
             <ul>
               <li>One-click Enable/Disable for Apps Script environment via Status Bar widget or Tools menu.</li>
-              <li>Automatically activates <code>@types/google-apps-script</code> when enabled.</li>
+              <li>Automatically activates <code>@types/google-apps-script</code> and the ES2020 built-in types of the V8 runtime when enabled, without a tsconfig.json.</li>
+              <li>Declares the name a project calls each library by (such as <code>MASTER</code>), so a library needs no <code>index.d.ts</code>.</li>
               <li>Automatically sets JavaScript indentation to 2 spaces when enabled and restores original indentation settings when disabled.</li>
               <li>Import and configure custom Apps Script libraries (files/directories, Debug/Release type, Global/Project visibility, Documentation URLs).</li>
               <li>Autocomplete for constants, functions, and classes from active imported libraries with automatic top-of-file destructuring imports (<code>const { a, b } = LIBRARY</code>).</li>
