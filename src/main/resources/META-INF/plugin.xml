@@ -12,12 +12,12 @@
             parentId="Settings.JavaScript"
             order="after JavaScript.Libraries"
             displayName="Apps Script"
-            instance="com.internal.appsscript.ui.AppsScriptConfigurable"
+            instance="com.jundfauz.appscriptenvironment.ui.AppsScriptConfigurable"
             nonDefaultProject="true"/>
 
         <statusBarWidgetFactory
             id="AppsScriptEnvironmentStatusBarWidget"
-            implementation="com.internal.appsscript.ui.AppsScriptStatusBarWidgetFactory"/>
+            implementation="com.jundfauz.appscriptenvironment.ui.AppsScriptStatusBarWidgetFactory"/>
 
         <notificationGroup
             id="Apps Script Environment"
@@ -26,13 +26,13 @@
         <completion.contributor
             language="JavaScript"
             order="first"
-            implementationClass="com.internal.appsscript.completion.AppsScriptLibraryCompletionContributor"/>
+            implementationClass="com.jundfauz.appscriptenvironment.completion.AppsScriptLibraryCompletionContributor"/>
 
         <lang.importOptimizer
             language="JavaScript"
             id="AppsScript"
             order="first"
-            implementationClass="com.internal.appsscript.completion.AppsScriptImportOptimizer"/>
+            implementationClass="com.jundfauz.appscriptenvironment.completion.AppsScriptImportOptimizer"/>
 
         <localInspection
             language="JavaScript"
@@ -41,16 +41,16 @@
             groupName="Apps Script"
             enabledByDefault="true"
             level="ERROR"
-            implementationClass="com.internal.appsscript.inspection.AppsScriptMissingLibraryImportInspection"/>
+            implementationClass="com.jundfauz.appscriptenvironment.inspection.AppsScriptMissingLibraryImportInspection"/>
 
         <completion.contributor
             language="JavaScript"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumCompletionContributor"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptJSDocStringEnumCompletionContributor"/>
 
         <completion.contributor
             language="JavaScript"
             order="first"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptExistingKeyCompletionContributor"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptExistingKeyCompletionContributor"/>
 
         <localInspection
             language="JavaScript"
@@ -59,11 +59,11 @@
             groupName="Apps Script"
             enabledByDefault="true"
             level="WARNING"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumInspection"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptJSDocStringEnumInspection"/>
 
         <lang.inspectionSuppressor
             language="JavaScript"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptJSDocStringEnumSuppressor"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptJSDocStringEnumSuppressor"/>
 
         <localInspection
             language="JavaScript"
@@ -72,16 +72,16 @@
             groupName="Apps Script"
             enabledByDefault="true"
             level="ERROR"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestInspection"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptFlattenedRestInspection"/>
 
         <lang.inspectionSuppressor
             language="JavaScript"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestSuppressor"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptFlattenedRestSuppressor"/>
 
         <codeInsight.declarativeInlayProvider
             language="JavaScript"
             providerId="appsscript.spreadsheet"
-            implementationClass="com.internal.appsscript.hints.AppsScriptSpreadsheetHintsProvider"
+            implementationClass="com.jundfauz.appscriptenvironment.hints.AppsScriptSpreadsheetHintsProvider"
             isEnabledByDefault="true"
             group="OTHER_GROUP"
             bundle="messages.AppsScriptBundle"
@@ -89,22 +89,22 @@
             descriptionKey="inlay.spreadsheet.description"/>
 
         <postStartupActivity
-            implementation="com.internal.appsscript.service.AppsScriptStartupActivity"/>
+            implementation="com.jundfauz.appscriptenvironment.service.AppsScriptStartupActivity"/>
     </extensions>
 
     <extensions defaultExtensionNs="JavaScript">
         <frameworkIndexingHandler
-            implementation="com.internal.appsscript.completion.AppsScriptLibraryTypeHandler"
+            implementation="com.jundfauz.appscriptenvironment.completion.AppsScriptLibraryTypeHandler"
             version="0"/>
 
         <frameworkSpecificHandler
             language="JavaScript"
-            implementationClass="com.internal.appsscript.jsdoc.AppsScriptFlattenedRestExpectedTypeHandler"/>
+            implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptFlattenedRestExpectedTypeHandler"/>
     </extensions>
 
     <projectListeners>
         <listener
-            class="com.internal.appsscript.service.AppsScriptLibraryChangeListener"
+            class="com.jundfauz.appscriptenvironment.service.AppsScriptLibraryChangeListener"
             topic="com.intellij.lang.javascript.library.JSLibraryManager$JSLibraryManagerChangeListener"/>
     </projectListeners>
 
@@ -118,13 +118,13 @@
 
             <action
                 id="AppsScriptEnvironment.Toggle"
-                class="com.internal.appsscript.actions.ToggleAppsScriptEnvironmentAction"
+                class="com.jundfauz.appscriptenvironment.actions.ToggleAppsScriptEnvironmentAction"
                 text="Toggle Apps Script Environment"
                 description="Enable or disable the Google Apps Script environment for this project"/>
 
             <action
                 id="AppsScriptEnvironment.ImportLibrary"
-                class="com.internal.appsscript.actions.ImportAppsScriptLibraryAction"
+                class="com.jundfauz.appscriptenvironment.actions.ImportAppsScriptLibraryAction"
                 text="Import Apps Script Library..."
                 description="Import and configure a custom Google Apps Script library"/>
 
@@ -132,7 +132,7 @@
 
             <action
                 id="AppsScriptEnvironment.OpenSettings"
-                class="com.internal.appsscript.actions.OpenAppsScriptSettingsAction"
+                class="com.jundfauz.appscriptenvironment.actions.OpenAppsScriptSettingsAction"
                 text="Configure Apps Script Environment..."
                 description="Open Apps Script Environment settings"/>
         </group>
