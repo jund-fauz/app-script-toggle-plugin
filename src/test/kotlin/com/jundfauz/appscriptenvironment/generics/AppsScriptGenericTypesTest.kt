@@ -1,5 +1,6 @@
 package com.jundfauz.appscriptenvironment.generics
 
+import com.intellij.lang.javascript.psi.JSParameter
 import com.intellij.lang.javascript.psi.JSType
 import com.intellij.lang.javascript.psi.JSVariable
 import com.intellij.lang.javascript.psi.resolve.JSResolveUtil
@@ -219,6 +220,108 @@ class AppsScriptGenericTypesTest : BasePlatformTestCase() {
                 """
             )
         )
+    }
+
+    /** The type of the parameter `num` of a callback in [code]. */
+    private fun typeOfNum(code: String): String? {
+        myFixture.configureByText("Kode.js", code.trimIndent())
+        val parameter = PsiTreeUtil.findChildrenOfType(myFixture.file, JSParameter::class.java).single { it.name == "num" }
+        var text: String? = null
+        ignoringUselessCopyCheck {
+            text = JSResolveUtil.getElementJSType(parameter)?.getTypeText(JSType.TypeTextFormat.PRESENTABLE)
+        }
+        return text
+    }
+
+    private val pairsOrPair = """
+        /** @return {[number, number]|[number, number][]} */
+        function search() {}
+    """
+
+    fun testCallbackParameterOfUnionReceiver() {
+        assertEquals(
+            "number | [number, number]",
+            typeOfNum(pairsOrPair + "search().forEach(num => num)")
+        )
+    }
+
+    fun testCallbackParameterOfUnionReceiverInParentheses() {
+        assertEquals(
+            "number | [number, number]",
+            typeOfNum(pairsOrPair + "search().filter(((num, i) => i > 0))")
+        )
+    }
+
+    fun testCallbackParameterOfJSDocMethodReturningUnion() {
+        assertEquals(
+            "number | [number, number]",
+            typeOfNum(
+                """
+                /** @template T */
+                class MLArray extends Array {
+                  /**
+                   * @param {*} search
+                   * @param {{plus?: number}} options
+                   * @return {[number, number]|[number, number][]}
+                   */
+                  search(search, options = {}) { return [] }
+                }
+                /** @template T */
+                class MLObject {}
+                class Request {
+                  /**
+                   * @template T
+                   * @param {string} ranges
+                   * @return {MLArray<T>|MLArray<T[]>|MLObject<MLArray<T>>}
+                   */
+                  values(ranges) {}
+                }
+                const values = new Request().values('A1')
+                values.search('TRUE', {plus: 3}).forEach(num => num)
+                """
+            )
+        )
+    }
+
+    fun testCallbackParameterOfSameElementTypes() {
+        assertEquals(
+            "string",
+            typeOfNum(
+                """
+                /** @return {string[]|Array<string>} */
+                function names() {}
+                names().forEach(num => num)
+                """
+            )
+        )
+    }
+
+    fun testCallbackParameterWebStormInfers() {
+        assertEquals("number", typeOfNum("[1, 2].forEach(num => num)"))
+    }
+
+    fun testCallbackParameterKeepsTemplateOfEnclosingFunction() {
+        assertEquals(
+            "T",
+            typeOfNum(
+                """
+                /**
+                 * @template T
+                 * @param {T} value
+                 */
+                function each(value) {
+                  /** @type {T[]} */
+                  const values = [value]
+                  values.forEach(num => num)
+                }
+                """
+            )
+        )
+    }
+
+    fun testCallbackParameterLeftAloneWhenEnvironmentIsDisabled() {
+        AppsScriptEnvironmentService.getInstance(project).setLibraryActive("MASTER", false)
+        assertEquals("T", typeOfNum(pairsOrPair + "search().forEach(num => num)"))
     }
 
     fun testLeavesTypesAloneWhenEnvironmentIsDisabled() {
