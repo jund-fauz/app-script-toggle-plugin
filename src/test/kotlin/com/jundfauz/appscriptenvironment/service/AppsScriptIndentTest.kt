@@ -67,6 +67,23 @@ class AppsScriptIndentTest : BasePlatformTestCase() {
         assertEquals(3, indentSize())
     }
 
+    fun testReformatUsesTwoSpaces() {
+        service.syncIndentForCurrentState()
+        myFixture.configureByText(
+            "Edit.js",
+            "const {\n    a,\n    b\n} = MASTER\n\nfunction f() {\n    if (a) {\n        return b\n    }\n" +
+                "    const request = createRequest(\n        `A`,\n        'B',\n    )\n}\n"
+        )
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
+            com.intellij.psi.codeStyle.CodeStyleManager.getInstance(project).reformat(myFixture.file)
+        }
+        assertEquals(
+            "const {\n  a,\n  b\n} = MASTER\n\nfunction f() {\n  if (a) {\n    return b\n  }\n" +
+                "  const request = createRequest(\n    `A`,\n    'B',\n  )\n}\n",
+            myFixture.editor.document.text
+        )
+    }
+
     private fun loseProjectCodeStyle() {
         manager.USE_PER_PROJECT_SETTINGS = false
         manager.mainProjectCodeStyle = null
