@@ -7,6 +7,7 @@ class AppsScriptStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         if (project.isDisposed) return
         val envService = AppsScriptEnvironmentService.getInstance(project)
+        envService.syncLibraryDeclarations()
         envService.refreshStatusSnapshotNow()
         envService.syncIndentForCurrentState()
     }
