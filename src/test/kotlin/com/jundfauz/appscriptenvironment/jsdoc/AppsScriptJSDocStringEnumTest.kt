@@ -79,7 +79,7 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
     }
 
     private fun notAllowed(kind: String, value: String, target: String, expected: String) =
-        "<warning descr=\"$kind type '$value' is not assignable to $target $expected\">'$value'</warning>"
+        "<error descr=\"$kind type '$value' is not assignable to $target $expected\">'$value'</error>"
 
     private val mergeTypes = "'MergeAll' | 'MergeVertically' | 'MergeHorizontally'"
 
@@ -170,7 +170,7 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
 
         setColor(Text)
         setColor('BACKGROUND', {logic: Or, other: And})
-        setColor(<warning descr="Argument type 'OTHER' is not assignable to parameter type 'TEXT' | 'BACKGROUND'">Other</warning>)
+        setColor(<error descr="Argument type 'OTHER' is not assignable to parameter type 'TEXT' | 'BACKGROUND'">Other</error>)
         setColor(${notAllowed("Argument", "Text", "parameter type", "'TEXT' | 'BACKGROUND'")})
         setColor(Text, {logic: ${notAllowed("Property", "XX", "type", "'&&' | '||'")}})
         single(Other)
@@ -183,7 +183,7 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
         const { paste, PasteNormal, Raw } = MASTER
         paste(PasteNormal)
         paste(MASTER.PasteFormat)
-        paste(<warning descr="Argument type 'RAW' is not assignable to parameter type 'PASTE_NORMAL' | 'PASTE_FORMAT'">Raw</warning>)
+        paste(<error descr="Argument type 'RAW' is not assignable to parameter type 'PASTE_NORMAL' | 'PASTE_FORMAT'">Raw</error>)
         """
     )
 
@@ -214,7 +214,7 @@ class AppsScriptJSDocStringEnumTest : BasePlatformTestCase() {
           copyPaste(options = {}) { return options }
         }
         new Request().copyPaste({sourceSheet: '18', pasteType: PasteFormula})
-        new Request().copyPaste({sourceSheet: '18', pasteType: <warning descr="Property type 'SHEET' is not assignable to type 'PASTE_NORMAL' | 'PASTE_FORMULA'">Sheet</warning>})
+        new Request().copyPaste({sourceSheet: '18', pasteType: <error descr="Property type 'SHEET' is not assignable to type 'PASTE_NORMAL' | 'PASTE_FORMULA'">Sheet</error>})
         """
     )
 
