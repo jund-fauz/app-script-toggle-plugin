@@ -208,6 +208,47 @@ class AppsScriptSpreadsheetHintsTest : BasePlatformTestCase() {
         "function edit() { -> Sheet: JAN, FEB, MAR, APR, MEI, JUN, JUL, AGS, SEP, OKT"
     )
 
+    fun testCommentedOutExceptAfterTrailingComma() = check(
+        """
+        const { createRequest } = MASTER
+        function edit() {
+          const request = createRequest(
+            `MASTER KARGO`,
+            'TERIMA',
+            // {except: 'DATA, TERIMA'}
+          )
+        }
+        """,
+        "function edit() { -> Spreadsheet: MASTER KARGO",
+        "function edit() { -> Sheet: TERIMA"
+    )
+
+    fun testCommentingOutExceptUpdatesTheHint() {
+        labels(
+            """
+            const { createRequest } = MASTER
+            function edit() {
+              const request = createRequest(
+                `MASTER KARGO`,
+                'TERIMA',
+                {except: 'DATA, TERIMA'}
+              )
+            }
+            """
+        )
+        val document = myFixture.editor.document
+        val offset = document.text.indexOf("{except")
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
+            document.insertString(offset, "// ")
+        }
+        com.intellij.psi.PsiDocumentManager.getInstance(project).commitAllDocuments()
+        myFixture.doHighlighting()
+        val sheets = myFixture.editor.inlayModel.getBlockElementsInRange(0, document.textLength)
+            .filter { it.renderer is DeclarativeInlayRendererBase<*> }
+            .map(::textOf)
+        assertTrue(sheets.toString(), "Sheet: TERIMA" in sheets)
+    }
+
     fun testLongTextIsNotCut() = checkSheet("'${"LONG NAME ".repeat(12)}END'", "LONG NAME ".repeat(12) + "END")
 
     fun testReassignedSheetKeepsItsSource() = check(
