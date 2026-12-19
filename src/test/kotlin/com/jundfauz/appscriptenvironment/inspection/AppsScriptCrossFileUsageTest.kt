@@ -1,10 +1,16 @@
 package com.jundfauz.appscriptenvironment.inspection
 
 import com.intellij.codeInspection.LocalInspectionTool
+import com.intellij.lang.javascript.psi.JSVariable
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.search.searches.ReferencesSearch
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.jundfauz.appscriptenvironment.completion.AppsScriptGlobalImplicitUsageProvider
+import com.jundfauz.appscriptenvironment.completion.AppsScriptGlobalReferencesSearcher
 import com.jundfauz.appscriptenvironment.completion.AppsScriptLibrarySymbolService
 import com.jundfauz.appscriptenvironment.service.AppsScriptEnvironmentService
 import com.jundfauz.appscriptenvironment.settings.AppsScriptLibraryConfig
@@ -27,7 +33,8 @@ class AppsScriptCrossFileUsageTest : BasePlatformTestCase() {
         // Library sources usually live outside the project
         val source = addExternalFile(
             "master.js",
-            "function initStorage(storage) { return storage }\nfunction response(body) { return initStorage(body) }"
+            "function initStorage(storage) { return storage }\nfunction response(body) { return initStorage(body) }\n" +
+                "function getFileIdByName(name) { return name }\nconst\n  PasteNormal = 'PASTE_NORMAL',\n  longMonths = []"
         )
         val dts = addExternalFile(
             "index.d.ts",
@@ -116,5 +123,52 @@ class AppsScriptCrossFileUsageTest : BasePlatformTestCase() {
     fun testIdeStillReportsImportUsedNowhere() {
         myFixture.configureByText("Imports.js", "const { response: send } = MASTER\n")
         assertEquals(listOf("Unused constant send"), unusedWarnings())
+    }
+
+    private val nestedUsage =
+        "function run() {\n  [1].forEach(n => {\n    request.copyPaste({ pasteType: PasteNormal })\n" +
+            "    return getFileIdByName(longMonths.get(n))\n  })\n}\nrun()"
+
+    fun testIdeDoesNotReportLibraryGlobalsUsedInOtherFile() {
+        myFixture.addFileToProject("Other.js", nestedUsage)
+        myFixture.configureByText("Imports.js", "const { getFileIdByName, longMonths, PasteNormal } = MASTER\n")
+        assertEquals(emptyList<String>(), unusedWarnings())
+    }
+
+    fun testFindUsagesListsOtherFiles() {
+        myFixture.addFileToProject("Other.js", nestedUsage)
+        myFixture.configureByText("Imports.js", "const { getFileIdByName, PasteN<caret>ormal } = MASTER\n")
+        val target = myFixture.elementAtCaret
+        val files = myFixture.findUsages(target).mapNotNull { it.element?.containingFile?.name }
+        assertTrue(files.toString(), "Other.js" in files)
+    }
+
+    private fun importedVariable(name: String): JSVariable =
+        PsiTreeUtil.findChildrenOfType(myFixture.file, JSVariable::class.java).single { it.name == name }
+
+    /** In the IDE these names resolve to the library declarations, so the result must not depend on resolve. */
+    fun testOwnSearcherFindsUsagesInOtherFilesByName() {
+        myFixture.addFileToProject("Other.js", nestedUsage)
+        myFixture.configureByText("Imports.js", "const { getFileIdByName, PasteNormal, initStorage } = MASTER\n")
+        fun refs(name: String): List<String> {
+            val found = mutableListOf<String>()
+            AppsScriptGlobalReferencesSearcher().processQuery(
+                ReferencesSearch.SearchParameters(importedVariable(name), GlobalSearchScope.projectScope(project), false)
+            ) { found += "${it.element.containingFile.name}:${it.element.text}"; true }
+            return found
+        }
+        assertEquals(listOf("Other.js:PasteNormal"), refs("PasteNormal"))
+        assertEquals(listOf("Other.js:getFileIdByName"), refs("getFileIdByName"))
+        assertEquals(emptyList<String>(), refs("initStorage"))
+    }
+
+    fun testImplicitUsageOnlyForGlobalsUsedInOtherFiles() {
+        myFixture.addFileToProject("Other.js", nestedUsage)
+        myFixture.configureByText("Imports.js", "const { longMonths, initStorage } = MASTER\nfunction local() { const PasteNormal = 1 }\n")
+        val provider = AppsScriptGlobalImplicitUsageProvider()
+        assertTrue(provider.isImplicitUsage(importedVariable("longMonths")))
+        assertFalse(provider.isImplicitUsage(importedVariable("initStorage")))
+        // Not a global: a local of a function
+        assertFalse(provider.isImplicitUsage(importedVariable("PasteNormal")))
     }
 }
