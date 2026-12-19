@@ -25,8 +25,15 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.internal.appsscript.completion.AppsScriptLibrarySymbolService
 import com.internal.appsscript.completion.AppsScriptLibraryTypeHandler
 
-/** What one `createRequest` call opens: the possible spreadsheet names and sheet selections. Either may be unknown. */
-data class AppsScriptRequestTarget(val spreadsheets: Set<String>, val sheets: Set<String>)
+/**
+ * What one `createRequest` call opens: the possible spreadsheet names and sheet selections, either may be unknown.
+ * [details] are its options and the ranges and options of the methods called on the request, by label.
+ */
+data class AppsScriptRequestTarget(
+    val spreadsheets: Set<String>,
+    val sheets: Set<String>,
+    val details: Map<String, Set<String>>
+)
 
 /**
  * Finds what functions open with `createRequest(spreadsheetIdOrTitle, sheet, { except })`. Values only known at runtime
@@ -41,16 +48,23 @@ class AppsScriptRequestTargets private constructor(private val file: JSFile) {
 
     private fun find(): Map<JSFunction, List<AppsScriptRequestTarget>> {
         val result = linkedMapOf<JSFunction, MutableList<AppsScriptRequestTarget>>()
+        val requests = calls.filter { calleeName(it) == CREATE_REQUEST }
+        if (requests.isEmpty()) return result
+        val methods = hashMapOf<JSCallExpression, MutableList<JSCallExpression>>()
         for (call in calls) {
-            if (calleeName(call) != CREATE_REQUEST) continue
+            if (calleeName(call) == CREATE_REQUEST) continue
+            for (request in requestsOf(call, 0)) methods.getOrPut(request) { mutableListOf() } += call
+        }
+        for (call in requests) {
             val function = enclosingNamedFunction(call) ?: continue
             val arguments = call.arguments
             if (arguments.any { it is JSSpreadExpression }) continue
             val target = AppsScriptRequestTarget(
                 spreadsheets(arguments.getOrNull(0)),
-                sheets(arguments.getOrNull(1), arguments.getOrNull(2))
+                sheets(arguments.getOrNull(1), arguments.getOrNull(2)),
+                details(arguments.getOrNull(2), methods[call].orEmpty())
             )
-            if (target.spreadsheets.isNotEmpty() || target.sheets.isNotEmpty()) {
+            if (target.spreadsheets.isNotEmpty() || target.sheets.isNotEmpty() || target.details.isNotEmpty()) {
                 result.getOrPut(function) { mutableListOf() } += target
             }
         }
@@ -68,6 +82,53 @@ class AppsScriptRequestTargets private constructor(private val file: JSFile) {
 
     private fun isNullish(argument: JSExpression?): Boolean =
         argument == null || argument is JSLiteralExpression && argument.isNullLiteral || argument.text == "undefined"
+
+    // Details
+
+    /** The `createRequest` calls [call] is chained on, directly or through variables. */
+    private fun requestsOf(call: JSCallExpression, length: Int): List<JSCallExpression> {
+        if (length > MAX_CHAIN) return emptyList()
+        val qualifier = (call.methodExpression as? JSReferenceExpression)?.qualifier ?: return emptyList()
+        return sources(qualifier, 0).filterIsInstance<JSCallExpression>().flatMap {
+            if (calleeName(it) == CREATE_REQUEST) listOf(it) else requestsOf(it, length + 1)
+        }.distinct()
+    }
+
+    private fun details(options: JSExpression?, methods: List<JSCallExpression>): Map<String, Set<String>> {
+        val result = linkedMapOf<String, LinkedHashSet<String>>()
+        fun add(label: String, value: String) {
+            if (value.isNotBlank()) result.getOrPut(label) { linkedSetOf() } += value
+        }
+        fun addOptions(argument: JSExpression?) {
+            for (source in sources(argument, 0).filterIsInstance<JSObjectLiteralExpression>()) {
+                for (property in source.properties) {
+                    val name = property.name ?: continue
+                    val value = property.value?.takeUnless(::isNullish) ?: continue
+                    val label = name.replaceFirstChar(Char::uppercaseChar)
+                    if (name == "except") sheetLists(value, 0).forEach { add(label, listText(it.items.distinct())) }
+                    else add(label, optionText(value))
+                }
+            }
+        }
+        addOptions(options)
+        for (argument in methods.sortedBy { it.textRange.endOffset }.flatMap { it.arguments.toList() }) {
+            val values = if (argument is JSArrayLiteralExpression) argument.expressions.toList() else listOf(argument)
+            values.flatMap { names(it, 0) }.filter(A1_RANGE::matches).forEach { add("Range", it) }
+            addOptions(argument)
+        }
+        return result
+    }
+
+    /** Constants such as `PasteNormal` keep their name, which says more than their value. */
+    private fun optionText(expression: JSExpression): String {
+        val name = (expression as? JSReferenceExpression)?.referenceName
+        return when {
+            expression is JSArrayLiteralExpression -> expression.expressions.joinToString(", ") { optionText(it) }
+            expression is JSLiteralExpression -> expression.stringValue ?: expression.text
+            name?.firstOrNull()?.isUpperCase() == true -> name
+            else -> partText(expression, 0)
+        }
+    }
 
     // Spreadsheets
 
@@ -92,7 +153,7 @@ class AppsScriptRequestTargets private constructor(private val file: JSFile) {
         return sheetLists(argument, 0).flatMapTo(linkedSetOf()) { list ->
             // like the library, which compares the whole value: `['MONTHLY']` is a sheet of that name
             val items = list.items.singleOrNull()?.takeIf { list.isString }?.let(PRESETS::get) ?: list.items
-            if (items.isEmpty()) emptyList() else excepts.map { sheetText(items.distinct(), it, list.isString) }
+            if (items.isEmpty()) emptyList() else excepts.map { sheetText(items.distinct(), it) }
         }
     }
 
@@ -105,16 +166,10 @@ class AppsScriptRequestTargets private constructor(private val file: JSFile) {
             .map { it.items.distinct() }
             .ifEmpty { listOf(emptyList()) }
 
-    private fun sheetText(items: List<String>, except: List<String>, isString: Boolean): String {
+    private fun sheetText(items: List<String>, except: List<String>): String {
         val remaining = items - except.toSet()
-        // what is excluded from sheets only known at runtime has to be told
-        val isOpen = isString && items.singleOrNull() in RUNTIME_PRESETS || items.any(::hasRuntimePart)
-        val untold = except.filter { it !in items && (isOpen || hasRuntimePart(it)) }
-        return (if (remaining.isEmpty()) NONE else listText(remaining)) +
-            if (untold.isEmpty() || remaining.isEmpty()) "" else " except ${listText(untold)}"
+        return if (remaining.isEmpty()) NONE else listText(remaining)
     }
-
-    private fun hasRuntimePart(text: String): Boolean = '{' in text
 
     private fun sheetLists(expression: JSExpression?, depth: Int): List<SheetList> {
         if (depth > MAX_DEPTH) return emptyList()
@@ -266,6 +321,7 @@ class AppsScriptRequestTargets private constructor(private val file: JSFile) {
 
         private const val CREATE_REQUEST = "createRequest"
         private const val MAX_DEPTH = 5
+        private const val MAX_CHAIN = 50
         private const val MAX_RANGE = 1000
         private const val MAX_PLACEHOLDER = 60
         private const val MAX_ITEMS = 12
@@ -275,6 +331,11 @@ class AppsScriptRequestTargets private constructor(private val file: JSFile) {
         /** Functions that take the name of a spreadsheet first and return its id. */
         private val ID_BY_NAME_FUNCTIONS = setOf("getFileIdByName", "generateSpreadsheet")
         private val SPREADSHEET_ID = Regex("[\\w-]{40,}")
+
+        /** `A1`, `A4:L5000`, `A:C` or `2:5`; parts only known at runtime are `{expression}`. */
+        private val A1_RANGE = "\\$?(?:[A-Z]{1,3}(?![A-Z]))?\\$?(?:\\d+|\\{[^}]*})*".let { cell ->
+            Regex("(?=[^:]*[A-Z0-9{])$cell:(?=.*[A-Z0-9{])$cell|[A-Z]{1,3}\\d+")
+        }
         private val NUMBERED = Regex("(\\D*)(0|[1-9]\\d{0,8})")
 
         /** The sheets `selectSheet` of the library selects for these values. */
