@@ -152,8 +152,10 @@ class AppsScriptEnvironmentService(private val project: Project) {
         val activated = mutableListOf<String>()
         var missingBase: String? = null
         var indentApplied = false
+        val ecmaScriptUrls = AppsScriptEcmaScriptLibrary.libraryFileUrls()
 
         runWriteOnEdt {
+            val ecmaScriptAvailable = syncEcmaScriptLibraryInternal(ecmaScriptUrls)
             val baseModel = libraryManager.getLibraryByName(baseName)
             if (baseModel == null) {
                 missingBase = baseName
@@ -167,6 +169,9 @@ class AppsScriptEnvironmentService(private val project: Project) {
             }
 
             libraryMappings.updateAssociations {
+                if (ecmaScriptAvailable) {
+                    libraryMappings.associateWithProject(AppsScriptEcmaScriptLibrary.LIBRARY_NAME)
+                }
                 if (baseModel != null) {
                     libraryMappings.associateWithProject(baseName)
                     activated.add(baseName)
@@ -207,6 +212,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
 
         runWriteOnEdt {
             libraryMappings.updateAssociations {
+                libraryMappings.disassociateWithProject(AppsScriptEcmaScriptLibrary.LIBRARY_NAME)
                 if (libraryMappings.isAssociatedWithProject(baseName)) {
                     libraryMappings.disassociateWithProject(baseName)
                     deactivated.add(baseName)
@@ -386,11 +392,63 @@ class AppsScriptEnvironmentService(private val project: Project) {
         }
     }
 
+    /**
+     * Gives a project whose environment is on the ES2020 types (see [AppsScriptEcmaScriptLibrary]), also when it was
+     * turned on before the plugin added them, or after WebStorm moved its bundled files.
+     */
+    fun syncEcmaScriptLibrary() {
+        if (project.isDisposed) return
+        val urls = AppsScriptEcmaScriptLibrary.libraryFileUrls()
+        if (urls.isEmpty()) return
+        val outdated = ReadAction.compute<Boolean, RuntimeException> {
+            if (project.isDisposed || !isEnvironmentEnabled()) return@compute false
+            val model = libraryManager.getLibraryByName(AppsScriptEcmaScriptLibrary.LIBRARY_NAME)
+            model == null || model.sourceFileUrls.toList() != urls ||
+                !libraryMappings.isAssociatedWithProject(AppsScriptEcmaScriptLibrary.LIBRARY_NAME)
+        }
+        if (!outdated) return
+        runWriteOnEdt {
+            if (project.isDisposed || !syncEcmaScriptLibraryInternal(urls)) return@runWriteOnEdt
+            libraryMappings.updateAssociations {
+                libraryMappings.associateWithProject(AppsScriptEcmaScriptLibrary.LIBRARY_NAME)
+            }
+            commitLibraryChanges()
+        }
+    }
+
+    /** Creates or updates the ES2020 library with [urls]. False when there are no files to put in it. */
+    private fun syncEcmaScriptLibraryInternal(urls: List<String>): Boolean {
+        if (urls.isEmpty()) return false
+        val name = AppsScriptEcmaScriptLibrary.LIBRARY_NAME
+        val existing = libraryManager.getLibraryByName(name)
+        if (existing != null) {
+            if (existing.sourceFileUrls.toList() != urls) {
+                existing.setSourceFileUrls(urls)
+                libraryManager.scriptingLibraryTable.invalidateCache()
+            }
+        } else {
+            val created = libraryManager.createLibrary(
+                name,
+                VirtualFile.EMPTY_ARRAY,
+                VirtualFile.EMPTY_ARRAY,
+                emptyArray(),
+                ScriptingLibraryModel.LibraryLevel.GLOBAL,
+                false
+            )
+            created.setSourceFileUrls(urls)
+            created.frameworkDescriptor = null
+        }
+        return true
+    }
+
     fun getUnmanagedExistingJsLibraries(): List<ScriptingLibraryModel> {
         val baseName = settings.baseTypesLibraryName
         val managedNames = settings.libraries.map { it.name }.toSet()
         return libraryManager.allLibraries
-            .filter { !it.isPredefined && it.name != baseName && it.name !in managedNames }
+            .filter {
+                !it.isPredefined && it.name != baseName && it.name != AppsScriptEcmaScriptLibrary.LIBRARY_NAME &&
+                    it.name !in managedNames
+            }
             .sortedBy { it.name.lowercase() }
     }
 
