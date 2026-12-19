@@ -58,7 +58,7 @@
             displayName="Value not allowed by JSDoc string enum"
             groupName="Apps Script"
             enabledByDefault="true"
-            level="WARNING"
+            level="ERROR"
             implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptJSDocStringEnumInspection"/>
 
         <lang.inspectionSuppressor
