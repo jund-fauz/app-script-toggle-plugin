@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.jundfauz.appscript-environment</id>
     <name>Apps Script Environment</name>
-    <vendor>Internal Tools</vendor>
+    <vendor>JundFauz</vendor>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>JavaScript</depends>
