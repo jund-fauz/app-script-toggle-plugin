@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.jundfauz"
-version = "2.0.1"
+version = "2.1.0"
 
 repositories {
     mavenCentral()
@@ -55,6 +55,7 @@ intellijPlatform {
               <li>Automatically sets JavaScript indentation to 2 spaces when enabled and restores original indentation settings when disabled.</li>
               <li>Import and configure custom Apps Script libraries (files/directories, Debug/Release type, Global/Project visibility, Documentation URLs).</li>
               <li>Autocomplete for constants, functions, and classes from active imported libraries with automatic top-of-file destructuring imports (<code>const { a, b } = LIBRARY</code>).</li>
+              <li>Counts a global used only by another project file (such as an import <code>const { log } = LIBRARY</code>) as used, and lists those files in Find Usages.</li>
               <li>Reports library functions, constants, and classes used without an import as errors, with a quick fix to import them.</li>
               <li>Treats JSDoc unions of bare names such as <code>{MergeAll|MergeVertically}</code> as string enums: only those strings, or the values of string constants with those names, are accepted.</li>
               <li>Defines generic types WebStorm leaves open: <code>sheets.map(sheet =&gt; sheet.protectedRanges.find(...))</code> is <code>ProtectedRange[]</code> instead of <code>U[]</code>.</li>

@@ -88,6 +88,12 @@
             nameKey="inlay.spreadsheet.name"
             descriptionKey="inlay.spreadsheet.description"/>
 
+        <referencesSearch
+            implementation="com.jundfauz.appscriptenvironment.completion.AppsScriptGlobalReferencesSearcher"/>
+
+        <implicitUsageProvider
+            implementation="com.jundfauz.appscriptenvironment.completion.AppsScriptGlobalImplicitUsageProvider"/>
+
         <postStartupActivity
             implementation="com.jundfauz.appscriptenvironment.service.AppsScriptStartupActivity"/>
     </extensions>
