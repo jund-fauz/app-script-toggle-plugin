@@ -1,5 +1,5 @@
 <idea-plugin>
-    <id>com.jundfauz.appscript-environment</id>
+    <id>com.internal.appsscript.env</id>
     <name>Apps Script Environment</name>
     <vendor>JundFauz</vendor>
 

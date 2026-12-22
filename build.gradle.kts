@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.jundfauz"
-version = "2.2.0"
+version = "2.2.1"
 
 repositories {
     mavenCentral()
@@ -43,7 +43,7 @@ kotlin {
 
 intellijPlatform {
     pluginConfiguration {
-        id = "com.jundfauz.appscript-environment"
+        id = "com.internal.appsscript.env"
         name = "Apps Script Environment"
         version = project.version.toString()
         description = """
