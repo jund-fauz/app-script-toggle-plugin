@@ -15,9 +15,11 @@ import com.intellij.openapi.ui.popup.ListPopup
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.openapi.wm.StatusBarWidgetFactory
+import com.jundfauz.appscriptenvironment.actions.ChangeLibraryVersionAction
 import com.jundfauz.appscriptenvironment.actions.ImportAppsScriptLibraryAction
 import com.jundfauz.appscriptenvironment.service.AppsScriptEnvironmentService
 import com.jundfauz.appscriptenvironment.settings.AppsScriptSettingsState
+import com.jundfauz.appscriptenvironment.versions.AppsScriptLibraryVersionService
 import javax.swing.Icon
 
 class AppsScriptStatusBarWidgetFactory : StatusBarWidgetFactory {
@@ -43,6 +45,9 @@ private class AppsScriptStatusBarWidget(
 
     private val envService: AppsScriptEnvironmentService
         get() = AppsScriptEnvironmentService.getInstance(project)
+
+    private val versionService: AppsScriptLibraryVersionService
+        get() = AppsScriptLibraryVersionService.getInstance(project)
 
     private val settings: AppsScriptSettingsState
         get() = AppsScriptSettingsState.getInstance()
@@ -78,7 +83,7 @@ private class AppsScriptStatusBarWidget(
         return if (active.isEmpty()) {
             "Apps Script Environment: Disabled (click to manage)"
         } else {
-            "Apps Script Environment: Enabled\nActive: ${active.joinToString(", ")}"
+            "Apps Script Environment: Enabled\nActive: ${active.joinToString(", ") { envService.libraryLabel(it) }}"
         }
     }
 
@@ -111,13 +116,25 @@ private class AppsScriptStatusBarWidget(
         })
 
         for (lib in managedLibraries) {
-            val suffix = if (lib.autoEnable) " [auto]" else ""
             val libName = lib.name
+            val version = versionService.versionText(libName)?.let { " ($it)" }.orEmpty()
+            val suffix = version + if (lib.autoEnable) " [auto]" else ""
             group.add(object : ToggleAction("$libName$suffix") {
                 override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
                 override fun isSelected(e: AnActionEvent): Boolean = envService.isLibraryActive(libName)
                 override fun setSelected(e: AnActionEvent, state: Boolean) {
                     envService.setLibraryActive(libName, state)
+                }
+            })
+        }
+
+        val versioned = versionService.managedDependencies()
+        if (versioned.isNotEmpty()) group.add(Separator.create("Versions"))
+        for (library in versioned) {
+            group.add(object : AnAction("Change ${library.name} Version...") {
+                override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+                override fun actionPerformed(e: AnActionEvent) {
+                    ChangeLibraryVersionAction.chooseVersion(project, library)
                 }
             })
         }

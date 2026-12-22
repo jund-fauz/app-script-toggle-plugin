@@ -127,7 +127,8 @@ class AppsScriptLibrarySymbolService(private val project: Project) {
     }
 
     private fun getOrComputeSymbols(config: AppsScriptLibraryConfig): CachedLibraryEntry {
-        val files = collectLibraryVirtualFiles(config)
+        val envService = AppsScriptEnvironmentService.getInstance(project)
+        val files = collectLibraryVirtualFiles(envService.effectiveConfig(config))
         val fingerprint = computeFingerprint(config.name, files)
         val cached = cache[config.name]
         if (cached != null && cached.fingerprint == fingerprint) {

@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.jundfauz"
-version = "2.1.9"
+version = "2.2.0"
 
 repositories {
     mavenCentral()
@@ -52,6 +52,7 @@ intellijPlatform {
               <li>One-click Enable/Disable for Apps Script environment via Status Bar widget or Tools menu.</li>
               <li>Automatically activates <code>@types/google-apps-script</code> and the ES2020 built-in types of the V8 runtime when enabled, without a tsconfig.json.</li>
               <li>Declares the name a project calls each library by (such as <code>MASTER</code>), so a library needs no <code>index.d.ts</code>.</li>
+              <li>Uses the version of each library that the project's <code>appsscript.json</code> names, downloaded with Google's clasp, and lets you pick another version that exists in Apps Script. A guide helps you install clasp.</li>
               <li>Automatically sets JavaScript indentation to 2 spaces when enabled and restores original indentation settings when disabled.</li>
               <li>Import and configure custom Apps Script libraries (files/directories, Debug/Release type, Global/Project visibility, Documentation URLs).</li>
               <li>Autocomplete for constants, functions, and classes from active imported libraries with automatic top-of-file destructuring imports (<code>const { a, b } = LIBRARY</code>).</li>

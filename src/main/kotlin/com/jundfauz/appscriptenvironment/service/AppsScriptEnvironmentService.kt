@@ -34,8 +34,11 @@ import com.jundfauz.appscriptenvironment.settings.AppsScriptProjectState
 import com.jundfauz.appscriptenvironment.settings.AppsScriptSettingsState
 import com.jundfauz.appscriptenvironment.settings.LibraryFileEntry
 import com.jundfauz.appscriptenvironment.settings.LibraryFileType
+import com.jundfauz.appscriptenvironment.settings.LibraryPin
 import com.jundfauz.appscriptenvironment.settings.LibraryVisibility
 import com.jundfauz.appscriptenvironment.ui.AppsScriptStatusBarWidgetFactory
+import com.jundfauz.appscriptenvironment.versions.AppsScriptLibrarySnapshots
+import com.jundfauz.appscriptenvironment.versions.AppsScriptLibraryVersionService
 import java.io.File
 
 data class EnvironmentActionResult(
@@ -78,13 +81,152 @@ class AppsScriptEnvironmentService(private val project: Project) {
     fun isBaseTypesActive(): Boolean =
         libraryMappings.isAssociatedWithProject(settings.baseTypesLibraryName)
 
+    /** Whether the project uses the library, with its own files or with one of its versions. */
     fun isLibraryActive(libraryName: String): Boolean =
-        libraryMappings.isAssociatedWithProject(libraryName)
+        libraryMappings.isAssociatedWithProject(libraryName) ||
+            pinOf(libraryName)?.let { libraryMappings.isAssociatedWithProject(it.modelName) } == true
 
     fun isEnvironmentEnabled(): Boolean {
         if (isBaseTypesActive()) return true
-        return settings.libraries.any { libraryMappings.isAssociatedWithProject(it.name) }
+        return settings.libraries.any { isLibraryActive(it.name) }
     }
+
+    /** The version of the library this project uses, or null when it uses the library's own files. */
+    fun pinOf(libraryName: String): LibraryPin? =
+        projectState.state.libraryPins.firstOrNull { it.library == libraryName }
+
+    /** [config] with the files this project uses: those of the pinned version, or its own. */
+    fun effectiveConfig(config: AppsScriptLibraryConfig): AppsScriptLibraryConfig {
+        val pin = pinOf(config.name) ?: return config
+        val snapshot = LibraryFileEntry(
+            url = AppsScriptLibrarySnapshots.url(pin.scriptId, pin.version),
+            type = LibraryFileType.DEBUG,
+            isDirectory = true
+        )
+        return config.copy(files = (listOf(snapshot) + declarationFiles(config)).toMutableList())
+    }
+
+    /**
+     * The `.d.ts` files next to the library's own code. Apps Script does not store them, so no version has them, while
+     * they declare types the library's users need.
+     */
+    private fun declarationFiles(config: AppsScriptLibraryConfig): List<LibraryFileEntry> {
+        val vfs = VirtualFileManager.getInstance()
+        return config.files.mapNotNull { vfs.findFileByUrl(it.url) }
+            .flatMap { if (it.isDirectory) it.children.toList() else listOf(it) }
+            .filter { !it.isDirectory && it.name.endsWith(".d.ts") }
+            .distinct()
+            .map { LibraryFileEntry(url = it.url, type = LibraryFileType.DEBUG, isDirectory = false) }
+    }
+
+    /**
+     * Makes the project use the versions in [pins], and the own files of every other library. The versions must be
+     * downloaded.
+     */
+    fun applyLibraryPins(pins: List<LibraryPin>) {
+        if (project.isDisposed) return
+        // Written before taking the read lock: finding a new file refreshes the VFS, which may not run under it.
+        settings.libraries.forEach { AppsScriptLibraryDeclarations.ensureDeclarationUrl(it.name) }
+        val upToDate = ReadAction.compute<Boolean, RuntimeException> {
+            project.isDisposed || (projectState.state.libraryPins == pins && settings.libraries.all(::isPinApplied))
+        }
+        if (upToDate) return
+        runWriteOnEdt {
+            if (project.isDisposed) return@runWriteOnEdt
+            // Read with the previous pins, before they are replaced.
+            val active = settings.libraries.filter { associatedModelNames(it.name).isNotEmpty() }
+            projectState.state.libraryPins = pins.toMutableList()
+            if (active.isEmpty()) return@runWriteOnEdt
+            active.forEach(::ensureLibraryModelInternal)
+            libraryMappings.updateAssociations { active.forEach(::associateLibraryInternal) }
+            commitLibraryChanges()
+            updateCachedStatusFromCurrentStateInternal()
+        }
+        refreshStatusBar()
+    }
+
+    private fun isPinApplied(config: AppsScriptLibraryConfig): Boolean {
+        val associated = associatedModelNames(config.name)
+        if (associated.isEmpty()) return true
+        val pin = pinOf(config.name) ?: return associated == setOf(config.name)
+        val model = libraryManager.getLibraryByName(pin.modelName)
+        return associated == setOf(pin.modelName) && model != null &&
+            model.sourceFileUrls.toList() == sourceUrlsOf(effectiveConfig(config))
+    }
+
+    /** The JavaScript libraries holding a version of [libraryName], which the plugin created. */
+    private fun versionModels(libraryName: String): List<ScriptingLibraryModel> =
+        libraryManager.allLibraries.filter { model ->
+            model.name.substringBeforeLast('@', "") == libraryName && isVersionModel(model)
+        }
+
+    private fun isVersionModel(model: ScriptingLibraryModel): Boolean =
+        model.sourceFileUrls.any(AppsScriptLibrarySnapshots::isSnapshotUrl)
+
+    private fun associatedModelNames(libraryName: String): Set<String> =
+        (listOf(libraryName) + listOfNotNull(pinOf(libraryName)?.modelName) + versionModels(libraryName).map { it.name })
+            .filterTo(LinkedHashSet()) { libraryMappings.isAssociatedWithProject(it) }
+
+    /** Creates the JavaScript library this project uses for [config] when it is missing, or its version is outdated. */
+    private fun ensureLibraryModelInternal(config: AppsScriptLibraryConfig) {
+        val pin = pinOf(config.name)
+        if (pin != null) {
+            syncVersionModelInternal(config, pin)
+        } else if (libraryManager.getLibraryByName(config.name) == null) {
+            syncLibraryModelInternal(config, previousName = null)
+        }
+    }
+
+    private fun syncVersionModelInternal(config: AppsScriptLibraryConfig, pin: LibraryPin) {
+        val urls = sourceUrlsOf(effectiveConfig(config))
+        val existing = libraryManager.getLibraryByName(pin.modelName)
+        if (existing != null) {
+            if (existing.sourceFileUrls.toList() == urls) return
+            existing.setSourceFileUrls(urls)
+            libraryManager.scriptingLibraryTable.invalidateCache()
+            return
+        }
+        val created = libraryManager.createLibrary(
+            pin.modelName,
+            VirtualFile.EMPTY_ARRAY,
+            VirtualFile.EMPTY_ARRAY,
+            config.docUrls.toTypedArray(),
+            ScriptingLibraryModel.LibraryLevel.GLOBAL,
+            false
+        )
+        created.setSourceFileUrls(urls)
+        created.frameworkDescriptor = null
+    }
+
+    /** Uses the pinned version of [config] or its own files, and nothing else of it. Inside `updateAssociations`. */
+    private fun associateLibraryInternal(config: AppsScriptLibraryConfig): Boolean {
+        val target = pinOf(config.name)?.modelName ?: config.name
+        if (libraryManager.getLibraryByName(target) == null) return false
+        for (name in associatedModelNames(config.name) - target) {
+            libraryMappings.disassociateWithProject(name)
+        }
+        libraryMappings.associateWithProject(target)
+        return true
+    }
+
+    private fun disassociateLibraryInternal(libraryName: String): Boolean {
+        val names = associatedModelNames(libraryName)
+        names.forEach { libraryMappings.disassociateWithProject(it) }
+        return names.isNotEmpty()
+    }
+
+    private fun removeVersionModelsInternal(libraryName: String) {
+        versionModels(libraryName).forEach { libraryManager.removeLibrary(it) }
+        projectState.state.libraryPins = projectState.state.libraryPins
+            .filterTo(mutableListOf()) { it.library != libraryName }
+    }
+
+    private fun sourceUrlsOf(config: AppsScriptLibraryConfig): List<String> =
+        config.sourceFileUrls() + listOfNotNull(AppsScriptLibraryDeclarations.ensureDeclarationUrl(config.name))
+
+    /** The library's name with the version this project uses, such as `MASTER v57`. */
+    fun libraryLabel(libraryName: String): String =
+        pinOf(libraryName)?.let { "$libraryName v${it.version}" } ?: libraryName
 
     fun getCachedStatus(): EnvironmentStatusSnapshot {
         val current = cachedStatus
@@ -139,7 +281,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             active.add(baseName)
         }
         for (lib in settings.libraries) {
-            if (libraryMappings.isAssociatedWithProject(lib.name)) {
+            if (isLibraryActive(lib.name)) {
                 active.add(lib.name)
             }
         }
@@ -162,11 +304,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             }
 
             // Ensure every auto-enable managed library exists in WebStorm's JS library table
-            for (lib in autoEnableLibs) {
-                if (libraryManager.getLibraryByName(lib.name) == null) {
-                    syncLibraryModelInternal(lib, previousName = null)
-                }
-            }
+            autoEnableLibs.forEach(::ensureLibraryModelInternal)
 
             libraryMappings.updateAssociations {
                 if (ecmaScriptAvailable) {
@@ -177,9 +315,8 @@ class AppsScriptEnvironmentService(private val project: Project) {
                     activated.add(baseName)
                 }
                 for (lib in autoEnableLibs) {
-                    if (libraryManager.getLibraryByName(lib.name) != null) {
-                        libraryMappings.associateWithProject(lib.name)
-                        activated.add(lib.name)
+                    if (associateLibraryInternal(lib)) {
+                        activated.add(libraryLabel(lib.name))
                     }
                 }
             }
@@ -201,6 +338,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             indentUpdated = indentApplied
         )
         notifyResult(result)
+        AppsScriptLibraryVersionService.getInstance(project).refreshAsync()
         return result
     }
 
@@ -218,8 +356,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
                     deactivated.add(baseName)
                 }
                 for (name in managedNames) {
-                    if (libraryMappings.isAssociatedWithProject(name)) {
-                        libraryMappings.disassociateWithProject(name)
+                    if (disassociateLibraryInternal(name)) {
                         deactivated.add(name)
                     }
                 }
@@ -266,11 +403,13 @@ class AppsScriptEnvironmentService(private val project: Project) {
     fun setLibraryActive(libraryName: String, active: Boolean) {
         val config = settings.findLibrary(libraryName)
         runWriteOnEdt {
-            if (active && config != null && libraryManager.getLibraryByName(libraryName) == null) {
-                syncLibraryModelInternal(config, previousName = null)
+            if (active && config != null) {
+                ensureLibraryModelInternal(config)
             }
             libraryMappings.updateAssociations {
-                if (active) {
+                if (config != null) {
+                    if (active) associateLibraryInternal(config) else disassociateLibraryInternal(libraryName)
+                } else if (active) {
                     if (libraryManager.getLibraryByName(libraryName) != null) {
                         libraryMappings.associateWithProject(libraryName)
                     }
@@ -282,6 +421,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
+        if (active && config != null) AppsScriptLibraryVersionService.getInstance(project).refreshAsync()
     }
 
     fun saveAndSyncLibrary(
@@ -294,7 +434,8 @@ class AppsScriptEnvironmentService(private val project: Project) {
 
         runWriteOnEdt {
             val wasEnvEnabled = isEnvironmentEnabled()
-            val wasAssociated = libraryMappings.isAssociatedWithProject(lookupName)
+            val associatedNames = associatedModelNames(lookupName)
+            val wasAssociated = associatedNames.isNotEmpty()
 
             syncLibraryModelInternal(config, previousName)
 
@@ -307,31 +448,35 @@ class AppsScriptEnvironmentService(private val project: Project) {
 
             if (previousName != null && previousName != config.name && wasAssociated) {
                 libraryMappings.updateAssociations {
-                    libraryMappings.disassociateWithProject(previousName)
+                    associatedNames.forEach { libraryMappings.disassociateWithProject(it) }
                     if (shouldBeActive) {
-                        libraryMappings.associateWithProject(config.name)
+                        associateLibraryInternal(config)
                     }
                 }
-            } else if (shouldBeActive && !libraryMappings.isAssociatedWithProject(config.name)) {
+            } else if (shouldBeActive) {
+                ensureLibraryModelInternal(config)
                 libraryMappings.updateAssociations {
-                    libraryMappings.associateWithProject(config.name)
+                    associateLibraryInternal(config)
                 }
+            }
+            if (previousName != null && previousName != config.name) {
+                removeVersionModelsInternal(previousName)
             }
 
             commitLibraryChanges()
             updateCachedStatusFromCurrentStateInternal()
         }
         refreshStatusBar()
+        AppsScriptLibraryVersionService.getInstance(project).refreshAsync()
     }
 
     fun removeManagedLibrary(libraryName: String, deleteFromWebStorm: Boolean) {
         settings.removeLibrary(libraryName)
         runWriteOnEdt {
-            if (libraryMappings.isAssociatedWithProject(libraryName)) {
-                libraryMappings.updateAssociations {
-                    libraryMappings.disassociateWithProject(libraryName)
-                }
+            libraryMappings.updateAssociations {
+                disassociateLibraryInternal(libraryName)
             }
+            removeVersionModelsInternal(libraryName)
             if (deleteFromWebStorm) {
                 val model = libraryManager.getLibraryByName(libraryName)
                 if (model != null && !model.isPredefined) {
@@ -352,11 +497,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
             }
             if (envEnabled) {
                 libraryMappings.updateAssociations {
-                    for (config in configs) {
-                        if (config.autoEnable && libraryManager.getLibraryByName(config.name) != null) {
-                            libraryMappings.associateWithProject(config.name)
-                        }
-                    }
+                    configs.filter { it.autoEnable }.forEach(::associateLibraryInternal)
                 }
             }
             commitLibraryChanges()
@@ -447,7 +588,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
         return libraryManager.allLibraries
             .filter {
                 !it.isPredefined && it.name != baseName && it.name != AppsScriptEcmaScriptLibrary.LIBRARY_NAME &&
-                    it.name !in managedNames
+                    it.name !in managedNames && !isVersionModel(it)
             }
             .sortedBy { it.name.lowercase() }
     }
@@ -501,8 +642,7 @@ class AppsScriptEnvironmentService(private val project: Project) {
     ) {
         val lookupName = previousName ?: config.name
         val existing = libraryManager.getLibraryByName(lookupName)
-        val sourceUrls = config.sourceFileUrls() +
-            listOfNotNull(AppsScriptLibraryDeclarations.ensureDeclarationUrl(config.name))
+        val sourceUrls = sourceUrlsOf(config)
         val compactUrls = config.compactFileUrls()
         val docUrls = config.docUrls.toTypedArray()
         val level = config.visibility.toLibraryLevel()

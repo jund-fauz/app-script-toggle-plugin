@@ -15,6 +15,7 @@ import com.jundfauz.appscriptenvironment.service.AppsScriptEnvironmentService
 import com.jundfauz.appscriptenvironment.settings.AppsScriptLibraryConfig
 import com.jundfauz.appscriptenvironment.settings.AppsScriptSettingsState
 import com.jundfauz.appscriptenvironment.settings.LibraryVisibility
+import com.jundfauz.appscriptenvironment.versions.AppsScriptLibraryVersionService
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.FlowLayout
@@ -58,7 +59,11 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
 
     override fun createComponent(): JComponent {
         workingLibraries = settings.libraries.map { it.deepCopy() }.toMutableList()
-        tableModel = ManagedLibrariesTableModel(workingLibraries, envService)
+        tableModel = ManagedLibrariesTableModel(
+            workingLibraries,
+            envService,
+            AppsScriptLibraryVersionService.getInstance(project)
+        )
         table = JBTable(tableModel).apply {
             setShowGrid(false)
             rowHeight = JBUI.scale(26)
@@ -77,6 +82,7 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
                 preferredWidth = 110
                 maxWidth = 120
             }
+            columnModel.getColumn(5).preferredWidth = 110
             selectionModel.addListSelectionListener { updateButtonStates() }
         }
 
@@ -130,6 +136,16 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
         // Row 2: 2-space tab spacing option
         gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 2; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL
         topPanel.add(applyTwoSpaceIndentCheckBox, gbc)
+
+        // Row 3: clasp, which library versions depend on
+        gbc.gridx = 0; gbc.gridy = 3; gbc.gridwidth = 1; gbc.weightx = 0.0; gbc.fill = GridBagConstraints.NONE
+        topPanel.add(JBLabel("Library versions:"), gbc)
+        val claspPanel = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
+            add(JBLabel("Taken from appsscript.json, downloaded with clasp"))
+            add(JButton("Set Up clasp...").apply { addActionListener { ClaspSetupDialog(project).show() } })
+        }
+        gbc.gridx = 1; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL
+        topPanel.add(claspPanel, gbc)
 
         root.add(topPanel, BorderLayout.NORTH)
 
@@ -350,11 +366,12 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
 
     private class ManagedLibrariesTableModel(
         private val libraries: MutableList<AppsScriptLibraryConfig>,
-        private val envService: AppsScriptEnvironmentService
+        private val envService: AppsScriptEnvironmentService,
+        private val versionService: AppsScriptLibraryVersionService
     ) : AbstractTableModel() {
 
         override fun getRowCount(): Int = libraries.size
-        override fun getColumnCount(): Int = 5
+        override fun getColumnCount(): Int = 6
 
         override fun getColumnName(column: Int): String = when (column) {
             0 -> "Auto-Enable"
@@ -362,6 +379,7 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
             2 -> "Visibility"
             3 -> "Files"
             4 -> "Active in Project"
+            5 -> "Version in Project"
             else -> ""
         }
 
@@ -387,6 +405,7 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
                     }.joinToString(", ").ifEmpty { "Empty" }
                 }
                 4 -> if (envService.isLibraryActive(lib.name)) "Active" else "Inactive"
+                5 -> versionService.versionText(lib.name) ?: "Own files"
                 else -> ""
             }
         }

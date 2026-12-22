@@ -113,6 +113,9 @@
         <listener
             class="com.jundfauz.appscriptenvironment.service.AppsScriptLibraryChangeListener"
             topic="com.intellij.lang.javascript.library.JSLibraryManager$JSLibraryManagerChangeListener"/>
+        <listener
+            class="com.jundfauz.appscriptenvironment.versions.AppsScriptManifestListener"
+            topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
     </projectListeners>
 
     <actions>
@@ -134,6 +137,18 @@
                 class="com.jundfauz.appscriptenvironment.actions.ImportAppsScriptLibraryAction"
                 text="Import Apps Script Library..."
                 description="Import and configure a custom Google Apps Script library"/>
+
+            <action
+                id="AppsScriptEnvironment.ChangeLibraryVersion"
+                class="com.jundfauz.appscriptenvironment.actions.ChangeLibraryVersionAction"
+                text="Change Library Version..."
+                description="Choose the version of a library this project uses, from the versions in Apps Script"/>
+
+            <action
+                id="AppsScriptEnvironment.SetUpClasp"
+                class="com.jundfauz.appscriptenvironment.actions.SetUpClaspAction"
+                text="Set Up clasp..."
+                description="Install clasp and log in, to use the library versions of appsscript.json"/>
 
             <separator/>
 
