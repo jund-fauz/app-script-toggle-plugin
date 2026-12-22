@@ -20,6 +20,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Keeps the managed libraries of the project on the versions its `appsscript.json` names, so completion, types, and
@@ -29,6 +31,12 @@ import kotlinx.coroutines.launch
 class AppsScriptLibraryVersionService(private val project: Project, scope: CoroutineScope) {
 
     private val requests = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * Runs one refresh at a time. Without it a refresh of the background queue that read the manifest before a change
+     * could apply its versions after a refresh that already applied the change.
+     */
+    private val refreshLock = Mutex()
 
     @Volatile
     private var manifestLibraries: List<ManifestLibrary> = emptyList()
@@ -55,7 +63,9 @@ class AppsScriptLibraryVersionService(private val project: Project, scope: Corou
         requests.trySend(Unit)
     }
 
-    suspend fun refresh() {
+    suspend fun refresh() = refreshLock.withLock { refreshNow() }
+
+    private suspend fun refreshNow() {
         val dependencies = ReadAction.compute<List<ManifestLibrary>, RuntimeException> { readManifest() }
         manifestLibraries = dependencies
         val environment = AppsScriptEnvironmentService.getInstance(project)
