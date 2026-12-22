@@ -10,6 +10,11 @@ import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSFunctionExpression
 import com.intellij.lang.javascript.psi.JSFunctionType
+import com.intellij.lang.javascript.psi.JSForInStatement
+import com.intellij.lang.javascript.psi.JSIndexedPropertyAccessExpression
+import com.intellij.lang.javascript.psi.JSVariable
+import com.intellij.lang.javascript.psi.types.JSArrayType
+import com.intellij.lang.javascript.psi.types.JSGenericTypeImpl
 import com.intellij.lang.javascript.psi.JSNewExpression
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
 import com.intellij.lang.javascript.psi.JSReferenceExpression
@@ -20,6 +25,7 @@ import com.intellij.lang.javascript.psi.JSTypeUtils
 import com.intellij.lang.javascript.psi.ecmal4.JSClass
 import com.intellij.lang.javascript.psi.impl.JSPsiImplUtils
 import com.intellij.lang.javascript.psi.jsdoc.JSDocComment
+import com.intellij.lang.javascript.psi.resolve.JSClassResolver
 import com.intellij.lang.javascript.psi.resolve.JSEvaluateContext
 import com.intellij.lang.javascript.psi.resolve.JSResolveUtil
 import com.intellij.lang.javascript.psi.types.JSAnyType
@@ -44,6 +50,11 @@ import com.jundfauz.appscriptenvironment.service.AppsScriptEnvironmentService
  *
  * It also defines the `T` WebStorm leaves in the parameters of a callback given to a method of a union, such as `num` in
  * `search().forEach(num => ...)` where `search` returns `[number, number] | [number, number][]`.
+ *
+ * And it gives the members a JSDoc class inherits from `Array` the element type of the class, such as `number` for
+ * `list[0]`, `list.at(0)`, `list.find(x => ...)` (and its `x`) or `for (const v of list)`, where `list` is a
+ * `KArray<number>` of a class documented with `@template T` and `@extends Array<T>`. WebStorm reads the type arguments
+ * of such a class but never passes them to the `T` of `Array`, so every inherited member stays `T`.
  */
 object AppsScriptGenericTypes {
 
@@ -55,6 +66,9 @@ object AppsScriptGenericTypes {
         // callbacks are of interest
         if (type is JSFunctionType) return type
         (context.source as? JSParameter)?.let { return defineCallbackParameter(type, it) ?: type }
+        inheritedArrayReceiver(context)?.let { (receiver, method) ->
+            defineArrayElement(type, receiver, method)?.let { return it }
+        }
         val callee = context.processedExpression ?: return type
         val call = callee.parent as? JSCallExpression ?: return type
         if (call is JSNewExpression || call.methodExpression != callee) return type
@@ -88,6 +102,11 @@ object AppsScriptGenericTypes {
         if (!AppsScriptEnvironmentService.getInstance(callee.project).isEnvironmentEnabled()) return null
         return recursionGuard.doPreventingRecursion(parameter, true) {
             val receiver = JSResolveUtil.getExpressionJSType(qualifier) ?: return@doPreventingRecursion null
+            // a method a JSDoc array class inherits from `Array`, such as `find` of `KArray<number>`: the `array`
+            // parameter of its callback is the receiver itself, and the others are the element type
+            if (isArrayOfArrayParameter(type)) arrayClassInstances(receiver)?.let { return@doPreventingRecursion it }
+            substituteArrayElement(type, receiver)?.takeIf { openGenerics(it, parameter).isEmpty() }
+                ?.let { return@doPreventingRecursion it }
             val members = (receiver as? JSUnionType)?.types ?: listOf(receiver)
             val types = members.map { member ->
                 callbackParameterType(member, name, argumentIndex, parameterIndex, callee)
@@ -115,6 +134,134 @@ object AppsScriptGenericTypes {
             .distinctBy { it.getTypeText(JSType.TypeTextFormat.CODE) }
         return types.singleOrNull()
     }
+
+    /**
+     * The expression whose type is the receiver of an inherited `Array` member in the type being evaluated, with the
+     * name of the method called: `list` and `at` in `list.at(0)`, and `list` with no method in `const x = list[0]` and
+     * `for (const v of list)`. Null anywhere else.
+     */
+    private fun inheritedArrayReceiver(context: JSEvaluateContext): Pair<JSExpression, String?>? {
+        context.processedExpression?.let { callee ->
+            val call = callee.parent as? JSCallExpression ?: return null
+            if (call is JSNewExpression || call.methodExpression != callee) return null
+            val reference = callee as? JSReferenceExpression ?: return null
+            val qualifier = reference.qualifier ?: return null
+            return qualifier to reference.referenceName
+        }
+        val variable = context.source as? JSVariable ?: return null
+        if (variable is JSParameter) return null
+        variable.initializer?.let { initializer ->
+            val access = unwrapParentheses(initializer) as? JSIndexedPropertyAccessExpression ?: return null
+            return access.qualifier?.let { it to null }
+        }
+        val loop = PsiTreeUtil.getParentOfType(variable, JSForInStatement::class.java) ?: return null
+        if (!loop.isForEach || loop.varDeclaration?.variables?.contains(variable) != true) return null
+        return loop.collectionExpression?.let { it to null }
+    }
+
+    /**
+     * [type] with the `T` of `Array` replaced by the element type of the type of [receiver], and, for a [method] that
+     * creates its result through `Symbol.species` (such as `slice` or `concat`), an array result turned into the class
+     * of the receiver, as at run time. Null when nothing changes.
+     */
+    private fun defineArrayElement(type: JSType, receiver: JSExpression, method: String?): JSType? {
+        val species = method in speciesMethods
+        if (!hasArrayParameter(type) && !(species && arrayElement(type) != null)) return null
+        if (DialectDetector.isTypeScript(receiver)) return null
+        if (!AppsScriptEnvironmentService.getInstance(receiver.project).isEnvironmentEnabled()) return null
+        return recursionGuard.doPreventingRecursion(receiver, true) {
+            val receiverType = JSResolveUtil.getExpressionJSType(receiver) ?: return@doPreventingRecursion null
+            val defined = substituteArrayElement(type, receiverType) ?: type
+            val result = if (species) asArrayClass(defined, receiverType) ?: defined else defined
+            result.takeIf { it !== type }
+        }
+    }
+
+    /**
+     * Methods of `Array` that create their result with `Symbol.species`, so that on an instance of a subclass the result
+     * is an instance of that subclass. `toReversed`, `toSorted`, `toSpliced` and `with` always return a plain `Array`.
+     */
+    private val speciesMethods = setOf("concat", "copyWithin", "fill", "filter", "flat", "flatMap", "map", "reverse", "slice", "splice")
+
+    /** The element type of [type] when it is an array type (`X[]` or `Array<X>`). */
+    private fun arrayElement(type: JSType): JSType? = when {
+        type is JSArrayType -> type.type
+        type is JSGenericTypeImpl && type.type.getTypeText(JSType.TypeTextFormat.CODE) == "Array" -> type.arguments.singleOrNull()
+        else -> null
+    }
+
+    /** True for `T[]`, where `T` is the one of `Array`, such as the `array` parameter of a callback of `forEach`. */
+    private fun isArrayOfArrayParameter(type: JSType): Boolean = arrayElement(type)?.let(::isArrayParameter) == true
+
+    /** The array [type] as the class of [receiver] with its elements: `KArray<number>` for `number[]` on a `KArray`. */
+    private fun asArrayClass(type: JSType, receiver: JSType): JSType? {
+        val element = arrayElement(type) ?: return null
+        val members = (receiver as? JSUnionType)?.types ?: listOf(receiver)
+        val types = members.mapNotNull { member ->
+            val (generic, index) = arrayClass(member) ?: return@mapNotNull null
+            val arguments = generic.arguments.toMutableList()
+            arguments[index] = element
+            JSGenericTypeImpl(generic.source, generic.type, arguments)
+        }.distinctBy { it.getTypeText(JSType.TypeTextFormat.CODE) }
+        if (types.isEmpty()) return null
+        return types.singleOrNull() ?: JSCompositeTypeFactory.createUnionType(types.first().source, types)
+    }
+
+    /** The members of [receiver] that are instances of a JSDoc array class, joined, or null if there is none. */
+    private fun arrayClassInstances(receiver: JSType): JSType? {
+        val members = ((receiver as? JSUnionType)?.types ?: listOf(receiver)).filter { arrayClass(it) != null }
+        if (members.isEmpty()) return null
+        return members.singleOrNull() ?: JSCompositeTypeFactory.createUnionType(members.first().source, members)
+    }
+
+    /** [type] with the `T` of `Array` replaced by the element type of [receiver] when that is a JSDoc array class. */
+    private fun substituteArrayElement(type: JSType, receiver: JSType): JSType? {
+        if (!hasArrayParameter(type)) return null
+        val members = (receiver as? JSUnionType)?.types ?: listOf(receiver)
+        val elements = members.mapNotNull { member -> arrayClass(member)?.let { (generic, index) -> generic.arguments[index] } }
+            .distinctBy { it.getTypeText(JSType.TypeTextFormat.CODE) }
+        if (elements.isEmpty()) return null
+        val element = elements.singleOrNull() ?: JSCompositeTypeFactory.createUnionType(elements.first().source, elements)
+        return type.transformTypeHierarchy { t -> if (isArrayParameter(t)) element else t }
+    }
+
+    /**
+     * [type] with the position of its element type among its type arguments, when it is an instance of a class
+     * documented with `@extends Array<X>` (or `@augments`) where `X` is one of its `@template` parameters: position 0 of
+     * `KArray<number>`.
+     */
+    private fun arrayClass(type: JSType): Pair<JSGenericTypeImpl, Int>? {
+        val generic = type as? JSGenericTypeImpl ?: return null
+        val name = generic.type.getTypeText(JSType.TypeTextFormat.CODE)
+        val context = generic.type.sourceElement ?: return null
+        val jsClass = JSClassResolver.getInstance().findClassByQName(name, context) ?: return null
+        val comment = JSDocumentationUtils.findDocComment(jsClass) as? JSDocComment ?: return null
+        val text = comment.text
+        val element = arraySuper.find(text)?.groupValues?.get(1) ?: return null
+        val templates = template.findAll(text).flatMap { match ->
+            match.groupValues[1].split(',').map {
+                it.trim().removePrefix("[").substringBefore('=').substringBefore(']').trim()
+            }
+        }.toList()
+        val index = templates.indexOf(element).takeIf { it in generic.arguments.indices } ?: return null
+        return generic to index
+    }
+
+    private fun hasArrayParameter(type: JSType): Boolean {
+        var found = false
+        type.transformTypeHierarchy { t ->
+            if (isArrayParameter(t)) found = true
+            t
+        }
+        return found
+    }
+
+    /** The `T` of the `Array` interface of the built-in declarations, which WebStorm names `Array@<T>`. */
+    private fun isArrayParameter(type: JSType): Boolean =
+        type is JSGenericParameterImpl && type.genericId.toString() == "Array@<T>"
+
+    private val arraySuper = Regex("""@(?:extends|augments)\s+\{?\s*Array\s*<\s*([A-Za-z_$][\w$]*)\s*>\s*}?""")
+    private val template = Regex("""@template\s+(?:\{[^}\n]*}\s*)?([^\n*]+)""")
 
     private fun evaluateReturnType(type: JSType, callee: JSReferenceExpression, call: JSCallExpression): JSType? {
         val signature = findSignature(type, callee) ?: return null

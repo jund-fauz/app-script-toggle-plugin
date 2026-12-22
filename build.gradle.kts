@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.jundfauz"
-version = "2.2.1"
+version = "2.3.0"
 
 repositories {
     mavenCentral()
@@ -60,6 +60,7 @@ intellijPlatform {
               <li>Reports library functions, constants, and classes used without an import as errors, with a quick fix to import them.</li>
               <li>Treats JSDoc unions of bare names such as <code>{MergeAll|MergeVertically}</code> as string enums: only those strings, or the values of string constants with those names, are accepted.</li>
               <li>Defines generic types WebStorm leaves open: <code>sheets.map(sheet =&gt; sheet.protectedRanges.find(...))</code> is <code>ProtectedRange[]</code> instead of <code>U[]</code>.</li>
+              <li>Gives JSDoc classes that extend <code>Array</code> (<code>@extends Array&lt;T&gt;</code>, such as <code>KArray&lt;number&gt;</code>) their element type on inherited members (<code>list[0]</code>, <code>at</code>, <code>find</code>, callbacks, <code>for...of</code>), and returns the class itself from <code>slice</code>, <code>concat</code>, <code>splice</code> and the other methods that do so at run time.</li>
               <li>Accepts arrays for JSDoc-typed rest parameters that the function flattens (<code>flat</code>/<code>lazyFlat</code>), reports wrong items and unknown keys as errors, and completes object keys inside <code>map</code> callbacks passed for them.</li>
               <li>Completes object keys with the caret inside an existing key, replacing it.</li>
               <li>Shows the spreadsheet and the sheets a function opens with <code>createRequest</code> above the function, without the sheets in <code>except</code>.</li>

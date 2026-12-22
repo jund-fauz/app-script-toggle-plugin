@@ -324,6 +324,117 @@ class AppsScriptGenericTypesTest : BasePlatformTestCase() {
         assertEquals("T", typeOfNum(pairsOrPair + "search().forEach(num => num)"))
     }
 
+    /** A class written like `KArray` in the Apps Script build of j-kompact. */
+    private val arrayClass = """
+        /**
+         * A list.
+         * @extends Array<T>
+         * @template T
+         */
+        class KArray extends Array {
+          /** @return {KArray<T>} */
+          cut() { return this }
+        }
+        /** @type {KArray<number>} */
+        const list = null
+    """
+
+    /** The type of the variable or parameter [name] in [code]. */
+    private fun typeOf(name: String, code: String): String? {
+        myFixture.configureByText("Kode.js", code.trimIndent())
+        val variable = PsiTreeUtil.findChildrenOfType(myFixture.file, JSVariable::class.java).single { it.name == name }
+        var text: String? = null
+        ignoringUselessCopyCheck {
+            text = JSResolveUtil.getElementJSType(variable)?.getTypeText(JSType.TypeTextFormat.PRESENTABLE)
+        }
+        return text
+    }
+
+    fun testInheritedArrayIndex() {
+        assertEquals("number", typeOf("a", arrayClass + "const a = list[0]"))
+        assertEquals("number", typeOf("a", arrayClass + "const a = (list[1])"))
+    }
+
+    fun testInheritedArrayMethods() {
+        assertEquals("number", typeOf("a", arrayClass + "const a = list.at(0)"))
+        assertEquals("number", typeOf("a", arrayClass + "const a = list.find(x => x > 1)"))
+    }
+
+    /** Like at run time, methods that create their result with `Symbol.species` return the class of the receiver. */
+    fun testInheritedArraySpeciesMethods() {
+        for (call in listOf("slice()", "splice(0, 1)", "concat([4])", "reverse()", "fill(0)", "copyWithin(0, 1)")) {
+            assertEquals(call, "KArray<number>", typeOf("a", arrayClass + "const a = list.$call"))
+        }
+        assertEquals("KArray<string>", typeOf("a", arrayClass + "const a = list.flatMap(x => [String(x)])"))
+    }
+
+    /** `toReversed`, `toSorted`, `toSpliced` and `with` return a plain `Array` at run time too. */
+    fun testInheritedArrayCopyingMethods() {
+        for (call in listOf("toReversed()", "toSorted()", "toSpliced(0, 1)", "with(0, 9)")) {
+            assertEquals(call, "number[]", typeOf("a", arrayClass + "const a = list.$call"))
+        }
+    }
+
+    fun testInheritedArrayCallbackArrayParameter() {
+        assertEquals("KArray<number>", typeOf("array", arrayClass + "list.forEach((x, i, array) => x)"))
+    }
+
+    fun testInheritedArrayCallbackParameters() {
+        assertEquals("number", typeOf("x", arrayClass + "list.find(x => x > 1)"))
+        assertEquals("number", typeOf("x", arrayClass + "list.forEach(x => x)"))
+    }
+
+    fun testInheritedArrayFromFactory() {
+        assertEquals(
+            "number",
+            typeOf(
+                "a",
+                arrayClass + """
+                /**
+                 * @template T
+                 * @param {T[]} array
+                 * @return {KArray<T>}
+                 */
+                function initKArray(array) {}
+                const a = initKArray([1, 2]).at(0)
+                """
+            )
+        )
+    }
+
+    fun testInheritedArrayForOf() {
+        assertEquals("number", typeOf("v", arrayClass + "for (const v of list) {}"))
+    }
+
+    fun testInheritedArrayKeepsOwnMethods() {
+        assertEquals("KArray<number>", typeOf("a", arrayClass + "const a = list.cut()"))
+    }
+
+    fun testInheritedArrayWithConstrainedTemplate() {
+        assertEquals(
+            "string",
+            typeOf(
+                "a",
+                """
+                /**
+                 * @extends Array<V>
+                 * @template {string|number} [K=string]
+                 * @template V
+                 */
+                class Table extends Array {}
+                /** @type {Table<number, string>} */
+                const table = null
+                const a = table[0]
+                """
+            )
+        )
+    }
+
+    fun testInheritedArrayLeftAloneWhenEnvironmentIsDisabled() {
+        AppsScriptEnvironmentService.getInstance(project).setLibraryActive("MASTER", false)
+        assertEquals("T", typeOf("a", arrayClass + "const a = list[0]"))
+    }
+
     fun testLeavesTypesAloneWhenEnvironmentIsDisabled() {
         AppsScriptEnvironmentService.getInstance(project).setLibraryActive("MASTER", false)
         assertFalse(AppsScriptEnvironmentService.getInstance(project).isEnvironmentEnabled())
