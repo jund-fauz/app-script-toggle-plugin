@@ -44,6 +44,12 @@ object AppsScriptManifest {
         }
     }.getOrDefault(emptyList())
 
+    /** The names of the advanced services the manifest turns on, such as `Sheets`. */
+    fun parseServices(text: String): List<String> = runCatching {
+        val services = parseObject(text)?.getAsJsonObject("dependencies")?.getAsJsonArray("enabledAdvancedServices")
+        services?.toList().orEmpty().mapNotNull { (it as? JsonObject)?.string("userSymbol") }
+    }.getOrDefault(emptyList())
+
     /**
      * [text] with the library [name] on [version], or on HEAD when null. The rest keeps its formatting. Null when the
      * library's entry cannot be changed.

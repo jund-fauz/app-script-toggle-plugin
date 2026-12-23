@@ -79,6 +79,14 @@
             language="JavaScript"
             implementationClass="com.jundfauz.appscriptenvironment.jsdoc.AppsScriptFlattenedRestSuppressor"/>
 
+        <externalAnnotator
+            language="JavaScript"
+            implementationClass="com.jundfauz.appscriptenvironment.typecheck.AppsScriptTypeCheckAnnotator"/>
+
+        <lang.inspectionSuppressor
+            language="JavaScript"
+            implementationClass="com.jundfauz.appscriptenvironment.typecheck.AppsScriptTypeCheckSuppressor"/>
+
         <codeInsight.declarativeInlayProvider
             language="JavaScript"
             providerId="appsscript.spreadsheet"

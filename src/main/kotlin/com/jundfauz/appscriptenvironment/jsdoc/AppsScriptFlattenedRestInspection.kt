@@ -7,6 +7,7 @@ import com.intellij.lang.javascript.psi.JSElementVisitor
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFile
 import com.intellij.psi.PsiElementVisitor
+import com.jundfauz.appscriptenvironment.typecheck.AppsScriptTypeCheckService
 
 /**
  * Checks the values, and the items of arrays, passed to a rest parameter that its function flattens. Replaces WebStorm's own check of
@@ -34,6 +35,8 @@ class AppsScriptFlattenedRestInspection : LocalInspectionTool() {
                     )
                 }
                 if (unknownKeys.isNotEmpty()) return
+                // the compiler reports it, but not unknown keys in what a callback returns
+                if (AppsScriptTypeCheckService.getInstance(file.project).isActive) return
                 if (AppsScriptFlattenedRestParameters.fits(actual, expected)) return
                 val expectedArgument = AppsScriptFlattenedRestParameters.argumentType(expected)
                 holder.registerProblem(

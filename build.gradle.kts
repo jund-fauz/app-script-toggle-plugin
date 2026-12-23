@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.jundfauz"
-version = "2.3.0"
+version = "2.4.0"
 
 repositories {
     mavenCentral()
@@ -64,6 +64,7 @@ intellijPlatform {
               <li>Accepts arrays for JSDoc-typed rest parameters that the function flattens (<code>flat</code>/<code>lazyFlat</code>), reports wrong items and unknown keys as errors, and completes object keys inside <code>map</code> callbacks passed for them.</li>
               <li>Completes object keys with the caret inside an existing key, replacing it.</li>
               <li>Shows the spreadsheet and the sheets a function opens with <code>createRequest</code> above the function, without the sheets in <code>except</code>.</li>
+              <li>Type-checks Apps Script files with the TypeScript compiler bundled with WebStorm, without a tsconfig.json: wrong arguments, unknown properties, and undeclared names are errors, with types from JSDoc, Google's services, and the libraries. A strict mode is in the settings. Needs Node.js.</li>
               <li>Per-library auto-enable configuration; disabling the environment disables all managed Apps Script libraries.</li>
             </ul>
         """.trimIndent()

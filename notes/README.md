@@ -12,7 +12,9 @@ Jebakan IDE dan toolchain ada di `notes/gotchas.md` folder kerja (`internal-tool
 | --- | --- | --- |
 | [0001](decisions/0001-versi-library-dari-appsscript-json.md) | Versi library mengikuti `appsscript.json`, diunduh dengan clasp | Berlaku |
 | [0002](decisions/0002-kembali-ke-id-plugin-lama.md) | Kembali ke ID plugin `com.internal.appsscript.env` | Berlaku |
+| [0003](decisions/0003-cek-tipe-dengan-compiler-typescript.md) | Kode Apps Script dicek dengan compiler TypeScript asli | Berlaku |
 
 ## Jurnal
 
+- [2026-12-23](journal/2026-12-23.md)
 - [2026-12-22](journal/2026-12-22.md)

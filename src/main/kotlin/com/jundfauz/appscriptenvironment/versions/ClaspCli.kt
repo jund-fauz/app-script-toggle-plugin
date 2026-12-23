@@ -114,7 +114,7 @@ object ClaspCli : ClaspClient {
     }
 
     /** The PATH, followed by the folders npm, bun, pnpm, Volta, and fnm install to, for an IDE started without them. */
-    private fun searchFolders(): List<String> {
+    internal fun searchFolders(): List<String> {
         val home = System.getProperty("user.home")
         val path = EnvironmentUtil.getValue("PATH").orEmpty().split(File.pathSeparator).filter { it.isNotBlank() }
         val known = if (SystemInfo.isWindows) {

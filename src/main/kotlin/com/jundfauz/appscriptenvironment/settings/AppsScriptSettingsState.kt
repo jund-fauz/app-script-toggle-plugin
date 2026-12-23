@@ -7,6 +7,15 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.util.xmlb.annotations.XCollection
 
+/** How the TypeScript compiler checks Apps Script files. */
+enum class TypeCheckMode(private val label: String) {
+    OFF("Off"),
+    STANDARD("On"),
+    STRICT("Strict (every parameter needs a type, null and undefined are checked)");
+
+    override fun toString(): String = label
+}
+
 @Service(Service.Level.APP)
 @State(
     name = "AppsScriptEnvironmentSettings",
@@ -17,6 +26,7 @@ class AppsScriptSettingsState : PersistentStateComponent<AppsScriptSettingsState
     data class State(
         var baseTypesLibraryName: String = DEFAULT_BASE_TYPES_LIBRARY,
         var applyTwoSpaceIndent: Boolean = true,
+        var typeCheckMode: TypeCheckMode = TypeCheckMode.STANDARD,
         @XCollection(propertyElementName = "libraries")
         var libraries: MutableList<AppsScriptLibraryConfig> = mutableListOf()
     )
@@ -39,6 +49,12 @@ class AppsScriptSettingsState : PersistentStateComponent<AppsScriptSettingsState
         get() = myState.applyTwoSpaceIndent
         set(value) {
             myState.applyTwoSpaceIndent = value
+        }
+
+    var typeCheckMode: TypeCheckMode
+        get() = myState.typeCheckMode
+        set(value) {
+            myState.typeCheckMode = value
         }
 
     val libraries: MutableList<AppsScriptLibraryConfig>

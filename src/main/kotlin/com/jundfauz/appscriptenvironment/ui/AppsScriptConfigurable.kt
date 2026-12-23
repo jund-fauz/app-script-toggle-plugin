@@ -3,6 +3,7 @@ package com.jundfauz.appscriptenvironment.ui
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.Messages
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBCheckBox
@@ -15,6 +16,8 @@ import com.jundfauz.appscriptenvironment.service.AppsScriptEnvironmentService
 import com.jundfauz.appscriptenvironment.settings.AppsScriptLibraryConfig
 import com.jundfauz.appscriptenvironment.settings.AppsScriptSettingsState
 import com.jundfauz.appscriptenvironment.settings.LibraryVisibility
+import com.jundfauz.appscriptenvironment.settings.TypeCheckMode
+import com.jundfauz.appscriptenvironment.typecheck.AppsScriptTypeCheckService
 import com.jundfauz.appscriptenvironment.versions.AppsScriptLibraryVersionService
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -43,6 +46,7 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
         "Set JavaScript tab spacing to 2 spaces when enabled (restore original setting when disabled)",
         true
     )
+    private val typeCheckField = ComboBox(TypeCheckMode.entries.toTypedArray())
     private val envStatusLabel = JBLabel()
     private val toggleEnvButton = JButton()
 
@@ -146,6 +150,12 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
         }
         gbc.gridx = 1; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL
         topPanel.add(claspPanel, gbc)
+
+        // Row 4: type checking
+        gbc.gridx = 0; gbc.gridy = 4; gbc.weightx = 0.0; gbc.fill = GridBagConstraints.NONE
+        topPanel.add(JBLabel("TypeScript type checking:"), gbc)
+        gbc.gridx = 1; gbc.weightx = 1.0
+        topPanel.add(typeCheckField, gbc)
 
         root.add(topPanel, BorderLayout.NORTH)
 
@@ -310,6 +320,7 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
         val currentBase = baseTypesField.text.trim().ifBlank { AppsScriptSettingsState.DEFAULT_BASE_TYPES_LIBRARY }
         if (currentBase != settings.baseTypesLibraryName) return true
         if (applyTwoSpaceIndentCheckBox.isSelected != settings.applyTwoSpaceIndent) return true
+        if (typeCheckField.selectedItem != settings.typeCheckMode) return true
         return workingLibraries != settings.libraries
     }
 
@@ -320,6 +331,11 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
 
         settings.baseTypesLibraryName = baseTypesField.text.trim()
         settings.applyTwoSpaceIndent = applyTwoSpaceIndentCheckBox.isSelected
+        val typeCheckMode = typeCheckField.selectedItem as TypeCheckMode
+        if (typeCheckMode != settings.typeCheckMode) {
+            settings.typeCheckMode = typeCheckMode
+            AppsScriptTypeCheckService.restartAll()
+        }
 
         // Remove deleted libraries first
         val removed = previousNames - newNames - renamedOrigins
@@ -355,6 +371,7 @@ class AppsScriptConfigurable(private val project: Project) : Configurable {
     override fun reset() {
         baseTypesField.text = settings.baseTypesLibraryName
         applyTwoSpaceIndentCheckBox.isSelected = settings.applyTwoSpaceIndent
+        typeCheckField.selectedItem = settings.typeCheckMode
         workingLibraries.clear()
         workingLibraries.addAll(settings.libraries.map { it.deepCopy() })
         renamedMap.clear()
