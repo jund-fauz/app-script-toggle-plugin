@@ -53,6 +53,20 @@ class AppsScriptTypeCheckTest : BasePlatformTestCase() {
             /** @param {Object} event */
             function detail(event) { return event }
             Array.prototype.last = function () { return this[this.length - 1] }
+            /** @template T */
+            class MObject {
+              /** @param {Object<string, T>} object */
+              constructor(object) { this.forEach((key, value) => { if (!(key in this)) this[key] = value }) }
+              /** @param {function(string, T): void} callback */
+              forEach(callback) {}
+              /** @return {string[]} */
+              keys() { return [] }
+            }
+            /**
+             * @param {Object} object
+             * @return {MObject}
+             */
+            function initObject(object = {}) { return new MObject(object) }
             """.trimIndent()
         )
         addLibrary(BASE, base.virtualFile.url)
@@ -134,6 +148,34 @@ class AppsScriptTypeCheckTest : BasePlatformTestCase() {
                 MASTER.loose()
                 MASTER.detail({}).range
                 """
+            )
+        )
+    }
+
+    fun testMembersOnlyKnownAtRunTime() {
+        assertEquals(
+            listOf("TS2339:nope", "TS2304:missing"),
+            errors(
+                """
+                const Keys = MASTER.initObject({ A: 'a', B: 'b' }), { A, B } = Keys
+                Keys.A.length
+                Keys.keys().nope
+                class Own { fill(key) { this[key] = 1 } }
+                new Own().any
+                missing()
+                """
+            )
+        )
+        assertEquals(
+            listOf("TS2339:other", "TS2339:other"),
+            errors(
+                """
+                class Fixed { fill(key) { this['a'] = 1; function f() { this[key] = 1 } } static make(key) { this[key] = 1 } }
+                new Fixed().other
+                class Items extends Array { put(i) { this[i] = 1 } }
+                new Items().other
+                """,
+                "Fixed.js"
             )
         )
     }

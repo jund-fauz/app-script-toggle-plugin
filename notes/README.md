@@ -16,5 +16,6 @@ Jebakan IDE dan toolchain ada di `notes/gotchas.md` folder kerja (`internal-tool
 
 ## Jurnal
 
+- [2026-12-24](journal/2026-12-24.md)
 - [2026-12-23](journal/2026-12-23.md)
 - [2026-12-22](journal/2026-12-22.md)
