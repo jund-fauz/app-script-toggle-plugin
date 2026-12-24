@@ -13,6 +13,7 @@ Jebakan IDE dan toolchain ada di `notes/gotchas.md` folder kerja (`internal-tool
 | [0001](decisions/0001-versi-library-dari-appsscript-json.md) | Versi library mengikuti `appsscript.json`, diunduh dengan clasp | Berlaku |
 | [0002](decisions/0002-kembali-ke-id-plugin-lama.md) | Kembali ke ID plugin `com.internal.appsscript.env` | Berlaku |
 | [0003](decisions/0003-cek-tipe-dengan-compiler-typescript.md) | Kode Apps Script dicek dengan compiler TypeScript asli | Berlaku |
+| [0004](decisions/0004-plugin-webstorm-ditinggalkan.md) | Plugin WebStorm ditinggalkan, fokus ke plugin OpenIDEA | Berlaku |
 
 ## Jurnal
 
