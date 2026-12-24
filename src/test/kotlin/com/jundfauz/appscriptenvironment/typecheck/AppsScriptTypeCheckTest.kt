@@ -217,11 +217,12 @@ class AppsScriptTypeCheckTest : BasePlatformTestCase() {
             function f(a) {}
             f(new Named())
             f(MASTER.initText())
+            'a'.padStart(5, 0)
             f(1)
             """
         assertEquals(listOf("TS2345:1"), errors(code))
         assertEquals(
-            listOf("MASTER.initText()"),
+            listOf("MASTER.initText()", "0"),
             myFixture.doHighlighting(HighlightSeverity.WARNING)
                 .filter { it.severity == HighlightSeverity.WARNING && it.description.orEmpty().startsWith("TS2345: Implicitly cast to string") }
                 .map { it.text }
