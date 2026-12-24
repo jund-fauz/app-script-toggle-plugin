@@ -34,8 +34,8 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-/** An error of the TypeScript compiler, at offsets of the file's text. */
-data class AppsScriptTypeError(val start: Int, val end: Int, val code: Int, val message: String)
+/** An error of the TypeScript compiler, at offsets of the file's text. With [warning] it works, but probably not as meant. */
+data class AppsScriptTypeError(val start: Int, val end: Int, val code: Int, val message: String, val warning: Boolean = false)
 
 /**
  * Runs `checker.cjs`, which checks the project with the TypeScript compiler bundled with WebStorm. The process is kept

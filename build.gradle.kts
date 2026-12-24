@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.jundfauz"
-version = "2.4.1"
+version = "2.5.0"
 
 repositories {
     mavenCentral()

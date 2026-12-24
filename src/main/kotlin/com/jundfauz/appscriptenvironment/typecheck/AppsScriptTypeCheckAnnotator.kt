@@ -30,7 +30,8 @@ class AppsScriptTypeCheckAnnotator :
     override fun apply(file: PsiFile, errors: List<AppsScriptTypeError>?, holder: AnnotationHolder) {
         for (error in errors.orEmpty()) {
             val range = TextRange(error.start, maxOf(error.start, error.end)).intersection(file.textRange) ?: continue
-            holder.newAnnotation(HighlightSeverity.ERROR, "TS${error.code}: ${error.message}").range(range).create()
+            val severity = if (error.warning) HighlightSeverity.WARNING else HighlightSeverity.ERROR
+            holder.newAnnotation(severity, "TS${error.code}: ${error.message}").range(range).create()
         }
     }
 }

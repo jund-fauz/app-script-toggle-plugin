@@ -210,6 +210,24 @@ class AppsScriptTypeCheckTest : BasePlatformTestCase() {
         )
     }
 
+    fun testObjectsAsStrings() {
+        val code = """
+            class Named { toString() { return 'a' } }
+            /** @param {string} a */
+            function f(a) {}
+            f(new Named())
+            f(MASTER.initText())
+            f(1)
+            """
+        assertEquals(listOf("TS2345:1"), errors(code))
+        assertEquals(
+            listOf("MASTER.initText()"),
+            myFixture.doHighlighting(HighlightSeverity.WARNING)
+                .filter { it.severity == HighlightSeverity.WARNING && it.description.orEmpty().startsWith("TS2345: Implicitly cast to string") }
+                .map { it.text }
+        )
+    }
+
     fun testFilesShareOneScope() {
         myFixture.addFileToProject("Other.js", "/** @param {number} size */\nfunction resize(size) {}\nconst twice = 1")
         assertEquals(listOf("TS2345:'big'", "TS2451:twice"), errors("resize('big')\nconst twice = 2"))
